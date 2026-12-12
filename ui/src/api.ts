@@ -19,6 +19,21 @@ export type SaveResult = { ok: true; data: unknown } | { ok: false; code: string
 export const ERR_CLIENT_NETWORK = 'ERR_CLIENT_NETWORK'
 export const ERR_CLIENT_SHAPE = 'ERR_CLIENT_SHAPE'
 
+/**
+ * The code an HTTP status stands for, when the answer carries no JSON body.
+ *
+ * 0.3.0 authenticates a route before the handler runs and answers plain text,
+ * so an unauthenticated request never reaches `{"error": ...}`. Mapping the
+ * status first keeps an expired cookie from being reported as a network
+ * failure. 0.2.x answers the same statuses with the same codes, so the mapping
+ * agrees with the body it would otherwise read.
+ */
+function codeForStatus(status: number): string | undefined {
+  if (status === 401) return 'ERR_HTTP_UNAUTHORIZED'
+  if (status === 403) return 'ERR_HTTP_FORBIDDEN'
+  return undefined
+}
+
 function isWorkspaceListing(value: unknown): value is WorkspaceListing {
   if (value === null || typeof value !== 'object') return false
   const listing = value as { available?: unknown }
@@ -45,6 +60,8 @@ export async function fetchState(signal?: AbortSignal): Promise<StateResult> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     return { ok: false, code: ERR_CLIENT_NETWORK }
   }
+  const statusCode = codeForStatus(response.status)
+  if (statusCode !== undefined) return { ok: false, code: statusCode }
   let body: unknown
   try {
     body = await response.json()
@@ -87,6 +104,8 @@ export async function saveScope(patch: unknown, baseRevision: number): Promise<S
   } catch {
     return { ok: false, code: ERR_CLIENT_NETWORK }
   }
+  const statusCode = codeForStatus(response.status)
+  if (statusCode !== undefined) return { ok: false, code: statusCode }
   let body: unknown
   try {
     body = await response.json()

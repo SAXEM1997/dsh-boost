@@ -423,10 +423,10 @@ function reportHostVersion(ctx: PluginContext): void {
  *
  * The host exposes no stable duplicate-mount code for a prompt section, so the
  * only evidence is the plain Error's message. A throw counts as "this plugin is
- * already wired" only when that message names OUR section and says it is
- * already registered; every other failure is a wiring error with its own code
- * (see `isDuplicateSectionError`). The counter makes repeated applies visible
- * in the log without changing the mounts.
+ * already wired" only when the registry already carries {@link MOUNTED}; every
+ * other failure is a wiring error with its own code (see
+ * `isDuplicateSectionError`). The counter makes repeated applies visible in the
+ * log without changing the mounts.
  */
 let duplicateMountAttempts = 0
 
@@ -437,10 +437,10 @@ let duplicateMountAttempts = 0
  * `prompt section "<name>" is already registered` (global and scoped variants
  * both start that way) and exposes no code. The message alone proves only that
  * *some* plugin owns the name — another plugin using `dsh-boost` produces the
- * same text — so it is combined with {@link ownSectionRegistries}, the mount
- * marker this module owns (review row 32). A duplicate from a foreign owner is
- * a section-mount failure, not "this plugin is already wired": the remaining
- * hooks and the control tool must still mount.
+ * same text — so it is combined with {@link MOUNTED}, the marker this module
+ * owns (review row 32). A duplicate from a foreign owner is a section-mount
+ * failure, not "this plugin is already wired": the remaining hooks and the
+ * control tool must still mount.
  */
 function isDuplicateSectionError(error: unknown): boolean {
   return (
@@ -1215,9 +1215,9 @@ type ToolGate = ((agent: unknown, visible: boolean) => void) | undefined
  * 1. No session key (a diagnostic assembly, a foreign agent shape) → **show**.
  *    A bug in this predicate must never remove the control plane.
  * 2. The visibility cache has no answer yet → **show**, for the same reason.
- *    A host that assembles before listing tools warms it, so this window is a
- *    host whose lookup runs before `system-prompt/assemble` — not "the first
- *    few steps" of every session.
+ *    Both supported host lines list tools before `system-prompt/assemble` warms
+ *    the cache, so this window is exactly one step per Agent (the first), not
+ *    a steady state. The 399 is paid once, then the gate closes.
  * 3. Otherwise the cached judgement, which is exactly what the protocol
  *    section uses — the two must never disagree about a workspace.
  *
@@ -1282,27 +1282,65 @@ function registerBoostTool(ctx: PluginContext, deps: BoostDeps): ToolGate {
 }
 
 /**
- * Section registries this module successfully registered into.
+ * Marks the prompt service this module mounted into.
  *
- * The mount marker this module owns (review row 32). The host's duplicate
- * message is generic: another plugin registering `dsh-boost` produces exactly
- * the same text. A duplicate therefore counts as "this plugin is already
- * wired" only when the same prompt registry object received this module's
- * section earlier in the process. A foreign owner is a section-mount failure:
- * the remaining hooks and the control tool still mount, and the foreign text
- * is never rewritten.
+ * A `WeakSet` keyed on `ctx.systemPrompt` cannot work: cordis wraps every
+ * service read in a fresh `Proxy` (`createTraceable`), so two reads are never
+ * the same object. The marker would never hit, and a second apply would mount
+ * every hook twice — the exact failure this marker exists to prevent. A
+ * property set on the service object survives those proxies because they all
+ * wrap the same target.
+ *
+ * 0.3.0 also accepts a duplicate section silently, so the host's error can no
+ * longer be the marker either. The property is checked before anything is
+ * registered, and written once a non-duplicate apply has finished mounting.
+ * It carries whether this module owns the section text, so a registry whose
+ * name belonged to another plugin is not reported as ours.
+ *
+ * The marker is cleared when this plugin's fiber unloads. Without that, a
+ * reload would dispose the old mounts and then skip the new apply as a
+ * duplicate, leaving the plugin inert. A context with no `effect` therefore
+ * does not use the marker at all: a guard that cannot be released is worse
+ * than no guard.
  */
-const ownSectionRegistries = new WeakSet<object>()
+const MOUNTED = Symbol.for('dsh-boost.mounted')
+
+/** What {@link MOUNTED} stores on the prompt service. */
+type MountedState = { ownsSection: boolean }
+
+/** Read the marker without assuming the host exposes any particular shape. */
+function mountedStateOf(registry: object): MountedState | undefined {
+  try {
+    const state = (registry as Record<PropertyKey, unknown>)[MOUNTED]
+    return typeof state === 'object' && state !== null ? (state as MountedState) : undefined
+  } catch {
+    // A foreign proxy with a throwing trap is not "already mounted".
+    return undefined
+  }
+}
 
 /**
- * Prompt registries this module already mounted its hooks and tool against.
+ * Write the marker onto the prompt service (through any proxy of it).
  *
- * Separate from {@link ownSectionRegistries}: a foreign section owner means
- * this module does not own the section text, but a second apply over the same
- * registry must still not mount the hooks twice. Marked once a non-duplicate
- * apply has finished mounting, and consulted only for the duplicate decision.
+ * A frozen service rejects the write; that costs the duplicate guard, not the
+ * plugin, so it must never propagate out of the mount.
  */
-const mountedRegistries = new WeakSet<object>()
+function markMounted(registry: object, state: MountedState): void {
+  try {
+    ;(registry as Record<PropertyKey, unknown>)[MOUNTED] = state
+  } catch {
+    // The guard degrades to "no marker"; every mount still happened.
+  }
+}
+
+/** Drop the marker when this plugin's fiber unloads, so a reload mounts again. */
+function clearMounted(registry: object): void {
+  try {
+    delete (registry as Record<PropertyKey, unknown>)[MOUNTED]
+  } catch {
+    // A frozen service keeps a stale marker; the mount itself is unaffected.
+  }
+}
 
 /** What {@link mountHooks} established about the section and the other mounts. */
 type MountOutcome = {
@@ -1335,24 +1373,30 @@ type DeferredMount = {
  * still describes the three event mounts, and those are then mounted one by one
  * so a failure names the mount that failed and lands in `missing`.
  *
- * Returns `alreadyMounted` only when the section error is the host's
- * duplicate-registration error AND this module registered that same registry
- * earlier (the mount marker): a previous apply owns every mount and this one
- * must register nothing. A duplicate from another plugin is a section-mount
+ * Returns `alreadyMounted` when this module already registered into the same
+ * prompt registry (the mount marker): a previous apply owns every mount and
+ * this one must register nothing. 0.3.0 accepts a duplicate section silently,
+ * so the host's error can no longer be the marker; the registry identity is
+ * checked before anything is registered. A duplicate error that does reach the
+ * section (0.2.x) therefore comes from another plugin and is a section-mount
  * failure, so the remaining mounts still happen (review row 32).
  */
 function mountHooks(ctx: PluginContext, deps: HookDeps, missing: Set<string>): MountOutcome {
   const registry = ctx.systemPrompt as object | undefined
   // 0.3.0+ accepts a duplicate section silently, so the host's error can no
-  // longer be the mount marker. The registry identity can: this module marks
-  // every prompt registry it mounted into, and a second apply over the same
-  // one must register nothing — not the section, not the hooks, not the tool.
-  if (registry !== undefined && mountedRegistries.has(registry)) {
+  // longer be the mount marker. The marker this module wrote on the prompt
+  // service can: a second apply over the same service must register nothing —
+  // not the section, not the hooks, not the tool.
+  // The guard needs a way to release the marker on unload; a context without
+  // `effect` gets no guard rather than a marker it can never clear.
+  const trackable = registry !== undefined && typeof ctx.effect === 'function'
+  const mounted = trackable ? mountedStateOf(registry) : undefined
+  if (mounted !== undefined) {
     duplicateMountAttempts += 1
     ctx.logger?.warn?.(
       `dsh-boost: ERR_BOOST_ALREADY_MOUNTED: duplicate apply #${duplicateMountAttempts} found an existing mount; registration skipped`,
     )
-    return { alreadyMounted: true, ownsSection: ownSectionRegistries.has(registry) }
+    return { alreadyMounted: true, ownsSection: mounted.ownsSection }
   }
 
   const deferred: DeferredMount[] = []
@@ -1404,11 +1448,6 @@ function mountHooks(ctx: PluginContext, deps: HookDeps, missing: Set<string>): M
     )
   } else {
     ownsSection = true
-    // Record the marker only after the host accepted the section: this is the
-    // one registry object a later duplicate may be attributed to.
-    if (ctx.systemPrompt !== undefined && typeof ctx.systemPrompt === 'object') {
-      ownSectionRegistries.add(ctx.systemPrompt)
-    }
     if (registrationError !== undefined) {
       // The section did not throw, so this is an assembly bug: an unknown mount
       // is missing even though no specific one can be named.
@@ -1435,9 +1474,13 @@ function mountHooks(ctx: PluginContext, deps: HookDeps, missing: Set<string>): M
       `dsh-boost: ERR_BOOST_PARTIAL_MOUNT: missing mount(s): ${[...missing].join(', ')}; the plugin is partially wired and boost status reports this code`,
     )
   }
-  // A later apply over this registry is a duplicate even when the section name
-  // belonged to another plugin: the hooks and the tool are ours either way.
-  if (registry !== undefined) mountedRegistries.add(registry)
+  // A later apply over this service is a duplicate even when the section name
+  // belonged to another plugin: the hooks and the tool are ours either way. The
+  // stored flag keeps `ownsSection` honest for that case.
+  if (trackable) {
+    markMounted(registry, { ownsSection })
+    ctx.effect?.(() => () => clearMounted(registry))
+  }
   return { alreadyMounted: false, ownsSection }
 }
 

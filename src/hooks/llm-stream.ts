@@ -99,7 +99,7 @@
  * // the async visibility warm, and a clock fallback.
  * ctx.on('agent/request', async (payload, next) => {
  *   sessions.onModelRequest(sessionId, payload.turn, payload.step)
- *   await warmVisibility(scope, registry, payload.agent, sessionId, workspaces)
+ *   await warmVisibility(scope, registry, payload.agent, sessionId, workspaces, gate)
  *   const config = await next()
  *   rememberRoute(routes, sessionId, config)
  *   return config

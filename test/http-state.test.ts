@@ -144,6 +144,23 @@ test('挂一个 prefix 路由在插件自己的前缀上', async () => {
   assert.equal((server.routes[0] as { auth?: string }).auth, 'required')
 })
 
+test('另一个「without inject」抛错仍然按拒绝处理', async () => {
+  // cordis throws the same sentence for every un-injected service. Only the
+  // one 0.3.0's admit actually reads is known to sit behind the host gate; a
+  // wider match would turn any such throw into permission on a host that has
+  // no gate at all.
+  const server = await createServer({
+    connection: {
+      admit: () => {
+        throw new Error('cannot get property "webServer" without inject')
+      },
+    },
+  })
+  const response = await server.request('GET', `${HTTP_API_PREFIX}/state`, { host: LOOPBACK })
+  assert.equal(response.status, 401)
+  assert.deepEqual(response.body, { error: 'ERR_HTTP_UNAUTHORIZED' })
+})
+
 test('0.3.0 的 admit 读不到注入服务时放行：宿主已经在 handler 之前鉴过权', async () => {
   // The real 0.3.0-rc.1 error: `connection.admit` reads
   // `connection.authentication`, which this plugin context does not inject.

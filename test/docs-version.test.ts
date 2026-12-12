@@ -43,10 +43,13 @@ for (const { file, label } of DOCS) {
 }
 
 test('README 与 operating 写的 latest 就是 package.json 的版本', () => {
+  // Backticks are optional on purpose: an unquoted `latest 是 0.4.10` in a
+  // shell snippet drifted through the quoted-only pattern for two releases.
+  const latest = /`?latest`?\s*(?:是|at)\s*`?(\d+\.\d+\.\d+)`?/
   const cases: { file: string; pattern: RegExp }[] = [
-    { file: 'README.md', pattern: /`latest` 是\s*`(\d+\.\d+\.\d+)`/ },
-    { file: 'README.en.md', pattern: /`latest` at `(\d+\.\d+\.\d+)`/ },
-    { file: 'docs/operating.md', pattern: /`latest` 是 `(\d+\.\d+\.\d+)`/ },
+    { file: 'README.md', pattern: latest },
+    { file: 'README.en.md', pattern: latest },
+    { file: 'docs/operating.md', pattern: latest },
   ]
   for (const { file, pattern } of cases) {
     const text = readFileSync(join(root, file), 'utf8')

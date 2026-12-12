@@ -1582,11 +1582,12 @@ async function chooseCandidate(
  * `toolSet` and `view(scope)` takes the exact requesting agent; 0.3.0 gives
  * `toolStep.declarations`, the step's resolved definitions. `toolSet` is read
  * first so a transition build that carries both keeps its exact-scope answer.
- * A missing `toolSet`, a missing `view`, a throwing `view` and a missing
- * `toolStep` are all "no evidence" and take the documented `no-toolset` path:
- * the substitution proceeds and records that it ran without admission
- * evidence. Refusing on absence would silently disable the feature on paths we
- * cannot enumerate, while a real model step always carries one (row 7).
+ * A missing or unusable `toolSet` (absent, no `view`, or a `view` that throws)
+ * falls through to `toolStep`; when neither yields a set, the call is "no
+ * evidence" and takes the documented `no-toolset` path: the substitution
+ * proceeds and records that it ran without admission evidence. Refusing on
+ * absence would silently disable the feature on paths we cannot enumerate,
+ * while a real model step always carries one (row 7).
  */
 function admissionViewOf(exec: PostExecuteExec | undefined): ((tool: string) => boolean) | undefined {
   const toolSet = exec?.toolSet
@@ -1597,7 +1598,7 @@ function admissionViewOf(exec: PostExecuteExec | undefined): ((tool: string) => 
         return (tool: string) => view.has(tool) === true
       }
     } catch {
-      return undefined
+      // A transition build may still carry `toolStep`; fall through to it.
     }
   }
   const step = exec?.toolStep

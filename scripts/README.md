@@ -71,9 +71,10 @@ lifecycle scripts. It installs the tarball into a throwaway project with
   and its non-empty `insert` rows have `id`/`name` equal to the package name
   and an object `config`; the installed copy is parsed too. A file that merely
   exists is not accepted;
-- `src/index.ts`'s `VERIFIED_HOST_VERSION` is the minimum of `engines.dsh` and
-  satisfies it under the host's `includePrerelease` comparison, so the advisory
-  literal and the host preflight range cannot drift apart;
+- every entry of `src/index.ts`'s `VERIFIED_HOST_VERSIONS` satisfies
+  `engines.dsh` under the host's `includePrerelease` comparison, and the range's
+  minimum is one of the entries, so the advisory list and the host preflight
+  range cannot drift apart;
 - no shipped `.d.ts` imports `@deepseek-ai/*`. Host packages are
   devDependencies, so a published declaration that names them would break a
   consumer's `skipLibCheck: false` typecheck. Only `dist/index.d.ts`,

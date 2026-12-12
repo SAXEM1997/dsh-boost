@@ -1110,6 +1110,54 @@ test('0.3.0 宿主：判为可见的会话保持可见', async () => {
   }
 })
 
+test('0.3.0 宿主：卸载后重新 apply 会重新挂载（标记随 fiber 释放）', () => {
+  // The marker lives on the host service, so it must be removed when the
+  // plugin fiber unloads. Otherwise a reload would dispose the old mounts and
+  // then skip the new apply as a duplicate, leaving the plugin inert.
+  const warnings: string[] = []
+  const host = fakeHost({
+    logger: { info: () => {}, warn: (message: string) => warnings.push(message) },
+  })
+  plugin.apply(host as unknown as PluginContext, {})
+  const hooksAfterFirst = host.hookCount('tools/post-execute')
+  host.dispose()
+
+  assert.equal(host.hookCount('tools/post-execute'), 0, 'disposing the fiber drops its listeners')
+  plugin.apply(host as unknown as PluginContext, {})
+  assert.equal(host.hookCount('tools/post-execute'), hooksAfterFirst)
+  assert.equal(
+    warnings.some(message => message.includes('ERR_BOOST_ALREADY_MOUNTED')),
+    false,
+    JSON.stringify(warnings),
+  )
+})
+
+test('0.3.0 宿主：服务读返回新代理时，第二次 apply 仍然什么都不挂', () => {
+  // Cordis wraps every service read in a fresh Proxy, so `ctx.systemPrompt`
+  // is a different object each time. A marker keyed on that identity would
+  // never hit; this test would pass with a WeakSet on the fake's stable
+  // object, which is why it wraps a shared target instead.
+  const target = { section: () => undefined }
+  const warnings: string[] = []
+  const host = fakeHost({
+    logger: { info: () => {}, warn: (message: string) => warnings.push(message) },
+  })
+  Object.defineProperty(host, 'systemPrompt', {
+    configurable: true,
+    get: () => new Proxy(target, {}),
+  })
+  plugin.apply(host as unknown as PluginContext, {})
+  const hooksAfterFirst = host.hookCount('tools/post-execute')
+  plugin.apply(host as unknown as PluginContext, {})
+
+  assert.equal(host.hookCount('tools/post-execute'), hooksAfterFirst)
+  assert.equal(host.tools.definitions.length, 1)
+  assert.ok(
+    warnings.some(message => message.includes('ERR_BOOST_ALREADY_MOUNTED')),
+    JSON.stringify(warnings),
+  )
+})
+
 test('0.3.0 宿主：同名 section 不抛错时，第二次 apply 仍然什么都不挂', () => {
   // 0.3.0 accepts a duplicate section silently, so the host's error can no
   // longer be the mount marker. Without the registry marker the second apply

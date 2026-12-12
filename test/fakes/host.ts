@@ -93,6 +93,9 @@ export function fakeHost(
     included.push(registry)
     return () => {}
   }
+  // Cordis `effect`: run the callback now, call its disposer on unload. The
+  // plugin's duplicate guard releases its marker here, so a reload mounts.
+  const disposers: Array<() => void> = []
 
   const host: any = {
     // --- tool registry: record the definition and its `when` predicate ---
@@ -109,6 +112,20 @@ export function fakeHost(
       ...(options.toolsInclude === true ? { include, included } : {}),
     },
     included,
+
+    effect(callback: () => () => void): void {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+    /**
+     * Unload the plugin, as disposing its fiber would: run every effect
+     * disposer and drop the listeners and sections it registered.
+     */
+    dispose(): void {
+      for (const dispose of disposers.splice(0)) dispose()
+      hooks.clear()
+      sections.clear()
+    },
 
     /**
      * Cordis's dynamic injection: run `callback` in a child fiber once every
