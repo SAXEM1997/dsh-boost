@@ -98,8 +98,7 @@ test('the gate runs, and the negative cases run with it', () => {
 test('the publish step is the only one holding the npm token', () => {
   const withToken = steps.filter((s) => s.env?.['NODE_AUTH_TOKEN'] === '${{ secrets.NPM_TOKEN }}')
   assert.equal(withToken.length, 2, 'the state probe and the publish step need it; nothing else does')
-  const publish = steps.find((s) => runOf(s).includes('npm publish'))
-  assert.ok(publish, 'no step runs `npm publish`')
+  const publish = byId('publish')
   assert.equal(publish.env?.['NODE_AUTH_TOKEN'], '${{ secrets.NPM_TOKEN }}')
   // `if:` is what keeps a dry run from publishing; without it, dispatch publishes.
   assert.match(publish.if ?? '', /dry_run/, 'the publish step must be skipped by a dry run')
@@ -115,10 +114,19 @@ test('the state probe asks once; the wait lives after a failed publish', () => {
   assert.doesNotMatch(state, /sleep \d+/, 'the probe must not sleep')
 
   // The retry that can end belongs where the failure is a conflict or a stale
-  // packument: after `npm publish` reports one.
-  const publish = runOf(steps.find((s) => runOf(s).includes('npm publish'))!)
-  assert.match(publish, /409|EPUBLISHCONFLICT/, 'a conflict must be recognised')
-  assert.match(publish, /seq 1 \d+/, 'a conflict must be waited out')
+  // packument: after `npm publish` reports one. The classifier must read npm's
+  // own error lines: `prepublishOnly` prints the whole gate, and a test name
+  // containing "409" must not look like a conflict.
+  const publish = runOf(byId('publish'))
+  assert.match(publish, /publish-conflict\.mjs/, 'the conflict classifier is not wired in')
+  assert.doesNotMatch(publish, /\*409\*/, 'a bare substring match calls every failure a conflict')
+  assert.match(publish, /gitHead/,
+    'the conflict path reaches a published version; it must repeat the moved-tag check')
+  const loop = /seq 1 (\d+)/.exec(publish)
+  assert.ok(loop, 'a conflict must be waited out')
+  const sleeps = Number((/sleep (\d+)/.exec(publish) ?? [])[1] ?? 0)
+  assert.ok(Number(loop[1]) * sleeps >= 5 * 60,
+    'the conflict wait is a packument-visibility wait; 0.4.7 measured 5m03s of it')
 })
 
 test('the registry retry budget outlasts the lag we measured', () => {

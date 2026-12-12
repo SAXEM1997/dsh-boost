@@ -12,13 +12,17 @@ Design rationale lives in `docs/superpowers/specs/`; the release-acceptance proc
 
 发布流水线与测试基建；运行时行为不变。
 
-- `release.yml` 的状态探针改为单次 `npm view`，重试挪到 `npm publish` 报冲突（409）之后：
-  首次发布不再在探针上空转 9m36s；真正的失败（鉴权、网络）不再等满十分钟（#27）。
-- `test/release-workflow.test.ts` 新增两条机械断言：探针不得有循环/睡眠，publish 必须识别
-  冲突并等待（#27）。
+- `release.yml` 的状态探针改为单次 `npm view`，重试挪到 `npm publish` 报冲突之后：首次发布
+  不再在探针上空转 9m36s；鉴权、网络与门失败立即失败（#27）。
+- 冲突判定抽到 `scripts/publish-conflict.mjs`，只认 npm 自己的错误行（`prepublishOnly` 会
+  打印整份门，测试名里的「409」不再算冲突）；冲突路径补回 tag 未移动的 `gitHead` 检查（#27）。
+- `test/release-workflow.test.ts` 新增一条测试（四条断言）：探针不得有循环/睡眠、publish
+  必须用分类器、不得裸匹配 `*409*`、冲突路径必须查 `gitHead`；publish 步的定位从精确相等
+  改为子串（#27）。
 - `ui/src/api.ts` 的 `fetchState`/`saveScope` 补 7 条单测（401/403 纯文本、401 JSON、
-  500 正文码、可读载荷、保存成功与拒绝），测试 `tsconfig` 加 `DOM` lib；`api.ts` 的
-  `api-prefix` 导入补 `.js` 扩展名以便 NodeNext 解析（#27）。
+  500 正文码、可读载荷、保存成功与拒绝）；`api.ts` 的 `api-prefix` 导入补 `.js` 扩展名
+  以便 NodeNext 解析（`@types/node` 已提供 `fetch`/`Response`，测试 tsconfig 不需要 DOM
+  lib）（#27）。
 - 修 `mountHooks` 注释里「registry identity」的残留措辞（#27）。
 
 ## [0.5.1] - 2026-12-13

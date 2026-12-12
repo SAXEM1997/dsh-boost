@@ -48,8 +48,10 @@ test('403 with a plain-text body keeps its own code', async () => {
   assert.deepEqual(await fetchState(), { ok: false, code: 'ERR_HTTP_FORBIDDEN' })
 })
 
-test('401 with a JSON body maps to the same code as the status', async () => {
-  stub(jsonResponse(401, { error: 'ERR_HTTP_UNAUTHORIZED' }))
+test('401 with a JSON body still reports the auth code, not the body code', async () => {
+  // A body code that differs from the status makes the two implementations
+  // distinguishable: a body-first reader would report ERR_SCOPE_LOCKED here.
+  stub(jsonResponse(401, { error: 'ERR_SCOPE_LOCKED' }))
   assert.deepEqual(await fetchState(), { ok: false, code: 'ERR_HTTP_UNAUTHORIZED' })
 })
 

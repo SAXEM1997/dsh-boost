@@ -746,7 +746,7 @@ tool share 变动约 ±1.3pp。这是选择边界差，不是公式差；设计�
 
 顺序不能倒：GitHub Release 是在宣布一个可安装的版本，先建 release 再发布，等于让发布页指向一个 npm 还没接受（或已拒绝）的 tarball。
 
-**重试预算按实测定，不按感觉定。** registry 的元数据与 tarball 之间有滞后：0.4.7 那次 `npm pack` 失败十次、第十一次才成功，总耗时 5 分 03 秒，而当时的预算是 5 分 30 秒。现在两条循环各留 20 分钟，且最后一次失败后不再 `sleep`。
+**重试预算按实测定，不按感觉定。** registry 的元数据与 tarball 之间有滞后：0.4.7 那次 `npm pack` 失败十次、第十一次才成功，总耗时 5 分 03 秒，而当时的预算是 5 分 30 秒。现在 publish 冲突等待留 9 分 30 秒、`npm pack` 循环留 20 分钟，且最后一次失败后不再 `sleep`。
 
 **`--latest` 是显式传的。** 它买到的是「正向发布必定是 latest」，**不是**「补历史安全」：`gh release create` 无条件把新 release 标为 latest，补建旧版本的页面照样会把 latest 挪过去。补历史必须收尾 `gh release edit v<最新> --latest`，并复查那条 URL 仍是 200：补建的旧版本页面往往没有 asset，latest 一旦落到它上面，那条 URL 立刻 404。
 
