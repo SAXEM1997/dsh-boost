@@ -8,10 +8,10 @@
 
 ### 前置条件
 
-- Node.js `>=24.9.0`，DSH `>=0.2.2-rc.4 <0.2.3-0`（**区间**，不是精确钉法；宿主按
-  `includePrerelease` 语义判定，不满足时会直接停用插件，而 `0.2.2-rc.5` 与本插件触及的宿主包
-  逐字节相同）。两者都在 `package.json` 的 `engines` 里；Node 下限对齐宿主
-  `@deepseek-ai/dsh@0.2.2-rc.4`。
+- Node.js `>=24.9.0`，DSH `>=0.2.2-rc.4 <0.4.0-0`（**区间**，不是精确钉法；宿主按
+  `includePrerelease` 语义判定，不满足时会直接停用插件）。区间覆盖 0.2.2 与 0.3.x 两条线；
+  验证过的构建是 `0.2.2-rc.4`、`0.2.2-rc.5`、`0.3.0-rc.1`。两者都在 `package.json` 的
+  `engines` 里；Node 下限对齐宿主 `@deepseek-ai/dsh@0.2.2-rc.4`。
 - **本包不声明任何 peerDependencies**：安装它不会带出任何 `@deepseek-ai/*` 包，模块脱离它们也能
   加载；运行时能力（`tokenMeter`、`spillStore`、估算器、页脚格式化器）由 DSH 宿主进程提供，
   缺失时走降级（见[降级码与错误码](#降级码与错误码)）。
@@ -26,29 +26,29 @@
 ```bash
 # 从 registry 安装：npmjs 上的 latest 是 0.4.10（本仓库 .npmrc 与 lockfile
 # 也已钉在 npmjs，见下）
-dsh plugin --profile <name> add dsh-boost@^0.4.10 --registry=https://registry.npmjs.org/
+dsh plugin --profile <name> add dsh-boost@^0.5.0 --registry=https://registry.npmjs.org/
 
 # 或从本地 checkout 安装（先构建；dist/ 不入库）
 npm run build
 dsh plugin --profile <name> add /absolute/path/to/dsh-boost
 ```
 
-例如 web profile：`dsh plugin --profile web add dsh-boost@^0.4.10 --registry=https://registry.npmjs.org/`。
+例如 web profile：`dsh plugin --profile web add dsh-boost@^0.5.0 --registry=https://registry.npmjs.org/`。
 `dsh plugin` 把操作转发给 pnpm，所以 pnpm 必须在 PATH 上。
 
 ### 版本与 registry
 
-> **`^0.4.10` 是当前的安全钉法。** `registry.npmjs.org` 上 `latest` 是 `0.4.10`，历史版本依次是
-> `0.4.9`、`0.4.8`、`0.4.7`、`0.4.6`、`0.4.5`、`0.4.4`、`0.4.3`、`0.4.2`、`0.4.1`、`0.4.0`、`0.3.14`、`0.3.13`、`0.3.12`、`0.3.11`、`0.3.10`、`0.3.9`、`0.3.8`、`0.3.7`、`0.3.6`、`0.3.5`、`0.3.4`、`0.3.3`、`0.3.2`、`0.3.1`、`0.3.0`、`0.2.7`、`0.2.6`、`0.2.5`、`0.2.4`、`0.2.3`、`0.2.2`、`0.2.1`、`0.2.0`、
+> **`^0.5.0` 是当前的安全钉法。** `registry.npmjs.org` 上 `latest` 是 `0.5.0`，历史版本依次是
+> `0.4.10`、`0.4.9`、`0.4.8`、`0.4.7`、`0.4.6`、`0.4.5`、`0.4.4`、`0.4.3`、`0.4.2`、`0.4.1`、`0.4.0`、`0.3.14`、`0.3.13`、`0.3.12`、`0.3.11`、`0.3.10`、`0.3.9`、`0.3.8`、`0.3.7`、`0.3.6`、`0.3.5`、`0.3.4`、`0.3.3`、`0.3.2`、`0.3.1`、`0.3.0`、`0.2.7`、`0.2.6`、`0.2.5`、`0.2.4`、`0.2.3`、`0.2.2`、`0.2.1`、`0.2.0`、
 > `0.1.4`、`0.1.3`、`0.1.2`、`0.1.1`、`0.1.0`，以及首次发布时 npm 自动创建的占位版本
 > `0.0.0-stage`——**不要安装 `0.0.0-stage`**，它不是可用构建。`0.2.0` 新增了设置页（`dsh.client`
 > 与 `./client` 出口、`/dsh-boost/api` 路由、随包发布的 `lib/client.js`）与中英双语；`0.3.0` 新增
 > 回执蒸馏（默认关闭），`0.3.2` 修了「每次蒸馏都被自己抽干」的缺陷，`0.3.4` 让产物跨会话保留并加了回本预判，`0.3.5` 修正回放次数与信号行，`0.3.6` 修掉未知墓碑冻结回执，`0.3.8` 把蒸馏的节省与被弃原文分开记账，`0.4.0` 让 `boost` 工具随作用域隐藏（作用域外每请求省 399），`0.4.1` 补上 PTC 与去重的两个分母，`0.4.2` 交付质量仪的装置，`0.4.7` 起发版由 tag 驱动、同时建 GitHub Release 并挂 tarball——**`0.3.0`/`0.3.1` 的蒸馏从未
 > 生效过**，要用就装 `0.3.2` 及以上。`0.1.4` 及更早**没有设置页**，`^0.1.4` 也不会解析到 `0.3.x`
-> （`^` 不跨大版本），所以从 `0.1.x`/`0.2.x` 升上来要显式写 `@^0.4.10`。本仓库已把 `.npmrc` 与
+> （`^` 不跨大版本），所以从 `0.1.x`/`0.2.x` 升上来要显式写 `@^0.5.0`。本仓库已把 `.npmrc` 与
 > lockfile 钉在 npmjs，但**你机器上的全局 npm 配置**可能仍指向一个尚未同步 `0.4.10` 的镜像：那是
 > 本机配置，不是本仓库的状态。在意 registry 时显式传 `--registry=https://registry.npmjs.org/`；
-> 镜像滞后时 `@^0.4.10` 会在同步前解析失败。
+> 镜像滞后时 `@^0.5.0` 会在同步前解析失败。
 
 ### 包装形态与重启
 
@@ -538,7 +538,7 @@ horizon 重放，并计入 `projection_horizon_reestimated`；`projection_horizo
 | `connection` | 软（`ctx.get('connection')`）：有则先跑宿主准入（cookie / API token），无则只剩同源栅栏；两者在标准 web 组合里都有 |
 | `webServer` | 软（动态注入 `ctx.inject(['webServer'], …)`） | **设置页读不到数据**：路由没挂上，页面显示 `ERR_CLIENT_NETWORK` 并提示去看宿主日志。投影、替换与 `boost` 工具**完全不受影响**——这是唯一一个缺失只影响页面的依赖。挂上之后 `Host` 的受信名单来自 `webStartup.trustedHosts`（读不到就只信 loopback），所以反向代理没透传 `Host` 时页面会被 `ERR_HTTP_FORBIDDEN` 挡住 |
 | `win32` 平台 | 运行时检查 `isPosixOnly()` | 拒绝替换，投影照常；`status.degraded` 带 `ERR_HOST_PLATFORM_UNSUPPORTED` |
-| 宿主版本线 | 启动时读 `@deepseek-ai/dsh-app-boot` 的版本 | 版本**落在 `engines.dsh` 区间外**（`>=0.2.2-rc.4 <0.2.3-0`）时日志警告 `ERR_HOST_VERSION_MISMATCH`，插件照常加载（advisory，不是 `status.degraded` 码）；区间内但不是验证过的 `0.2.2-rc.4`（如 `rc.5` / `0.2.3`）只记 info、不发码；版本读不到或区间无法解析时也只记 info |
+| 宿主版本线 | 启动时读 `@deepseek-ai/dsh-app-boot` 的版本 | 版本**落在 `engines.dsh` 区间外**（`>=0.2.2-rc.4 <0.4.0-0`）时日志警告 `ERR_HOST_VERSION_MISMATCH`，插件照常加载（advisory，不是 `status.degraded` 码）；区间内但不是验证过的构建（如 `0.2.2` / `0.3.0`）只记 info、不发码；版本读不到或区间无法解析时也只记 info |
 | 收据分片可读性 | `boost status` 全量扫描（非依赖） | 至少一个收据分片读不出来（EACCES、名为 `x.jsonl` 的目录等）时 `status.degraded` 带 `ERR_RECEIPTS_UNREADABLE`；`status` 仍是**全量聚合**——健康分片照常计数——所以数字可能不完整。查 `<dshHome>/boost/receipts/` 的权限与异常条目，修复后重跑并对比计数 |
 | 收据分片数量 | `boost status` 全量扫描（非依赖） | 分片超过 256 个时 `status` 只统计按编码名排序的前 256 个，`status.degraded` 带 `ERR_RECEIPTS_TRUNCATED`，所有计数因此是**下界**；分片永不自动删除，可归档/移走旧会话分片后重跑 `status` |
 | 提示段装配瀑布 | 出站请求探测（非依赖） | 宿主的 `complete: true` 提示段在装配瀑布之后替换了整个系统提示、协议段没有到达请求时，`status.degraded` 带 `ERR_HOST_COMPLETE_SECTION`；受影响请求上替换与投影 fail-closed（工作区明明可见插件却不动作）。找出宿主里覆盖瀑布的 complete 段（通常属于另一个插件）并移除，或接受这些请求上不动作 |
@@ -564,7 +564,7 @@ horizon 重放，并计入 `projection_horizon_reestimated`；`projection_horizo
 | `ERR_HTTP_FORBIDDEN` | 路由响应体（403） | 宿主的准入检查返回 403（`connection.trustedHosts`），或本插件的同源栅栏拒绝：`Host` 既非 loopback 也不在 `webStartup.trustedHosts` 里，或 `sec-fetch-site: cross-site`，或 `Origin` 与 `Host` 不同 authority，或 `Origin` 解析不了 |
 | `ERR_HTTP_METHOD` | 路由响应体（405） | 对 `/state` 发了写，或对 `/scope` 发了 `GET`/`HEAD`/`POST` 以外的方法 |
 | `ERR_HTTP_BODY` | 路由响应体（400） | 写请求的体不是合法 JSON，或超过 64 KiB |
-| `ERR_HTTP_UNAUTHORIZED` | 路由响应体（401） | 宿主自己的准入检查拒绝了这次请求（`connection.admit` 返回 401），或那次检查抛错——抛错按拒绝处理。响应体只有这个码 |
+| `ERR_HTTP_UNAUTHORIZED` | 路由响应体（401） | 宿主自己的准入检查拒绝了这次请求（`connection.admit` 返回 401），或那次检查抛错——抛错按拒绝处理，唯一例外是 0.3.x 的「没有注入 `connection.authentication`」：那里宿主已在 handler 之前鉴过权。响应体只有这个码 |
 | `ERR_HTTP_NOT_FOUND` | 路由响应体（404） | 前缀匹配上了但子路径不认识：页面与服务端版本不一致 |
 | `ERR_HTTP_INTERNAL` | 路由响应体（500） | 读 `status`/`scope` 时宿主服务的 getter 抛错；四块内容一个都不返回 |
 | `ERR_HTTP_WORKSPACES_UNAVAILABLE` | 路由响应体（`workspaces.available === false`） | 没有注册表，或 `list()` 抛错：页面禁用保存并说明「读不到」，不渲染空列表 |

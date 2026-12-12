@@ -92,7 +92,26 @@ export interface PluginContext {
       opts?: { when?: (c: ToolActivationContext) => boolean | Promise<boolean> },
     ): void
     resolve(context: ToolActivationContext): Promise<ResolvedToolSet>
+    /**
+     * Host 0.3.0+: include a registry that answers which tools one Agent may
+     * see. Absent on 0.2.x, where `register(def, { when })` is the only gate.
+     *
+     * Structural on purpose: the host's `AgentToolRegistry` is a class from
+     * `@deepseek-ai/dsh-tools/pipeline`, and importing it would both violate
+     * the no-static-host-import rule and pick whichever copy resolves first.
+     * The service only ever calls `get` and `getAll`.
+     */
+    include?(registry: {
+      get(name: string, scope?: unknown): unknown
+      getAll(scope?: unknown): readonly unknown[]
+    }): () => void
   }
+  /**
+   * Cordis's effect hook: runs the callback now and disposes its result when
+   * the plugin unloads. Optional because the plugin must also load on hosts
+   * whose context is a narrower shape.
+   */
+  effect?(callback: () => () => void): void
   /**
    * The host LLM service. Soft: projection and admission never touch it, and
    * the selector fails closed with `selector-unavailable` when it is absent.

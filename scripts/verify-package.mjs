@@ -18,9 +18,9 @@
  *      copy is parsed too. A file that merely exists is not enough;
  *   4. no shipped `.d.ts` imports `@deepseek-ai/*` (host packages are
  *      devDependencies); only the public declarations ship at all;
- *   5. `src/index.ts`'s `VERIFIED_HOST_VERSION` is the minimum of
- *      `engines.dsh` and satisfies it under `includePrerelease`, so the two
- *      copies cannot drift;
+ *   5. every `src/index.ts` `VERIFIED_HOST_VERSIONS` entry satisfies
+ *      `engines.dsh` under `includePrerelease`, and the range minimum is one of
+ *      them, so the two copies cannot drift;
  *   6. `exports`, `main` and `types` targets all exist in the installed tree,
  *      and the file named by `dsh.bundle.patch` exists there too;
  *   7. it installs into a throwaway project with `--ignore-scripts` (so a
@@ -525,45 +525,51 @@ function assertBundlePatch(installed, installedPkg) {
 }
 
 /**
- * `src/index.ts` keeps `VERIFIED_HOST_VERSION` as the advisory startup check;
+ * `src/index.ts` keeps `VERIFIED_HOST_VERSIONS` as the advisory startup check;
  * `package.json` `engines.dsh` is the host's preflight gate. They are two
  * copies of the same fact, so the release gate asserts:
  *
- *   - the literal parses as a semver version;
- *   - `engines.dsh` accepts it under the host's own
+ *   - every listed build parses as a semver version;
+ *   - `engines.dsh` accepts every one of them under the host's own
  *     `includePrerelease: true` comparison;
- *   - the literal is the range's minimum, so widening the range below the
- *     verified line, or bumping the literal without the range (or vice versa),
- *     fails instead of silently drifting.
+ *   - the range's minimum is one of the listed builds, so widening the range
+ *     below the verified line, or bumping a build without the range (or vice
+ *     versa), fails instead of silently drifting.
  *
  * `src/index.ts` is read, never modified.
  */
 function assertHostVersionAgreement() {
   const sourcePath = join(root, 'src', 'index.ts')
   const source = readFileSync(sourcePath, 'utf8')
-  const match = /const VERIFIED_HOST_VERSION = '([^']+)'/.exec(source)
+  const match = /const VERIFIED_HOST_VERSIONS = \[([^\]]+)\] as const/.exec(source)
   if (!match) {
-    throw new Error(`${sourcePath}: cannot find \`const VERIFIED_HOST_VERSION = '...'\``)
+    throw new Error(`${sourcePath}: cannot find \`const VERIFIED_HOST_VERSIONS = [...] as const\``)
   }
-  const verified = match[1]
+  const verified = [...match[1].matchAll(/'([^']+)'/g)].map(entry => entry[1])
+  if (verified.length === 0) {
+    throw new Error(`${sourcePath}: VERIFIED_HOST_VERSIONS lists no build`)
+  }
   const range = pkg.engines?.dsh
   if (typeof range !== 'string' || range.trim() === '') {
     throw new Error('package.json `engines.dsh` must be a non-empty semver range')
   }
-  if (!semver.valid(verified)) {
-    throw new Error(`src/index.ts VERIFIED_HOST_VERSION is not a semver version: ${verified}`)
-  }
-  if (!semver.satisfies(verified, range, { includePrerelease: true })) {
-    throw new Error(
-      `host version mismatch: src/index.ts VERIFIED_HOST_VERSION ${verified} is not accepted by ` +
-        `package.json engines.dsh ${JSON.stringify(range)} under includePrerelease`,
-    )
+  for (const version of verified) {
+    if (!semver.valid(version)) {
+      throw new Error(`src/index.ts VERIFIED_HOST_VERSIONS entry is not a semver version: ${version}`)
+    }
+    if (!semver.satisfies(version, range, { includePrerelease: true })) {
+      throw new Error(
+        `host version mismatch: src/index.ts VERIFIED_HOST_VERSIONS entry ${version} is not accepted by ` +
+          `package.json engines.dsh ${JSON.stringify(range)} under includePrerelease`,
+      )
+    }
   }
   const minimum = semver.minVersion(range, { includePrerelease: true })
-  if (minimum === null || !semver.eq(minimum, verified)) {
+  const lowest = verified.reduce((low, entry) => (semver.lt(entry, low) ? entry : low))
+  if (minimum === null || !semver.eq(minimum, lowest)) {
     throw new Error(
       `host version mismatch: package.json engines.dsh ${JSON.stringify(range)} has minimum ` +
-        `${minimum?.version ?? 'none'}, but src/index.ts VERIFIED_HOST_VERSION is ${verified}; ` +
+        `${minimum?.version ?? 'none'}, but the lowest VERIFIED_HOST_VERSIONS entry is ${lowest}; ` +
         'update both together',
     )
   }

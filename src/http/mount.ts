@@ -20,7 +20,17 @@ import { createStateHandler, type HttpRequestLike, type StateDeps } from './stat
 
 /** The one service this plugin needs from the host's web composition. */
 interface WebServerLike {
-  register(route: { kind: 'exact' | 'prefix'; path: string; handler: unknown }): () => void
+  register(route: {
+    kind: 'exact' | 'prefix'
+    path: string
+    handler: unknown
+    /**
+     * 0.3.0+ route policy. `'required'` asks the host to authenticate before
+     * the handler runs; 0.2.x ignores the field and leaves the check to
+     * {@link admissionOf}.
+     */
+    auth?: 'anonymous' | 'required' | 'deny'
+  }): () => void
 }
 
 /** The slice of the plugin context this module uses. */
@@ -47,6 +57,13 @@ export interface HttpContextLike {
  * Absent stays permissive (older hosts, headless deployments, where our own
  * fence is the whole check); a lookup or a verdict that THROWS refuses, because
  * a check that cannot run must not read as permission.
+ *
+ * One throw is not a failure: 0.3.0 authenticates routes itself, and its
+ * `connection.admit` reads a service this context does not inject, so the call
+ * fails with `cannot get property "connection.authentication" without inject`
+ * before it can answer. That error means the route was already authenticated
+ * above us — it is registered with `auth: 'required'` — so the check that
+ * cannot run here has already run. Every other throw still refuses.
  */
 function admissionOf(
   ctx: HttpContextLike,
@@ -68,9 +85,16 @@ function admissionOf(
     // anything else). A malformed one — a string, a renamed field, a Promise —
     // is a refusal rather than permission: the one unrecoverable direction.
     return typeof rejection === 'number' ? { rejection } : { rejection: 401 }
-  } catch {
+  } catch (error) {
+    if (missingInjectOf(error)) return undefined
     return { rejection: 401 }
   }
+}
+
+/** Whether a throw is cordis refusing a service read the caller did not inject. */
+function missingInjectOf(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.includes('without inject')
 }
 
 /** Where the deployment declared its trusted hosts, across host generations. */
@@ -118,7 +142,14 @@ export function registerHttpApi(
         trustedHosts: () => resolveTrustedHosts(ctx),
         admit: (req) => admissionOf(ctx, req),
       })
-      dispose = webServer.register({ kind: 'prefix', path: HTTP_API_PREFIX, handler })
+      dispose = webServer.register({
+        kind: 'prefix',
+        path: HTTP_API_PREFIX,
+        handler,
+        // 0.3.0+ authenticates this route before the handler runs; 0.2.x
+        // ignores the field and `admissionOf` does the check per request.
+        auth: 'required',
+      })
     })
   } catch (error) {
     // The mount must never cost the plugin: a composition without a web server

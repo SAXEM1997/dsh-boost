@@ -406,7 +406,8 @@ type PostExecuteExec = {
   /** Parsed tool arguments; the retrieval matcher reads them (Task 25). */
   arguments?: unknown
   /**
-   * The step's resolved tool admission (`dsh-tools`' `ResolvedToolSet`).
+   * The step's resolved tool admission on 0.2.x (`dsh-tools`'
+   * `ResolvedToolSet`).
    *
    * A real model step always has one: the host's pipeline builds the execution
    * as `...toolSet === void 0 ? {} : { toolSet }`. It is optional here because
@@ -414,6 +415,15 @@ type PostExecuteExec = {
    * `substitute-skipped:no-toolset` rather than refusing (row 7).
    */
   toolSet?: ResolvedToolSet
+  /**
+   * The step's declared tools on 0.3.0+ (`dsh-tools`' `ToolStep`).
+   *
+   * The host replaced `toolSet` with this in 0.3.0-rc.1. Both fields are read:
+   * a host that carries both (a transition build) is answered from `toolSet`
+   * first, and a host that carries only `toolStep` is answered from its
+   * declarations, so the admission guard keeps working across generations.
+   */
+  toolStep?: { declarations?: readonly unknown[] } | undefined
   /**
    * PTC transport token. Present on an SDK sub-dispatch (`tools/execute` and
    * `tools/post-execute` run for inner calls too), where the result belongs to
@@ -1568,23 +1578,36 @@ async function chooseCandidate(
  * Read this step's admission predicate, or `undefined` when it cannot be
  * verified.
  *
- * `view(scope)` takes the exact requesting agent; the host admits no other
- * scope. A missing `toolSet`, a missing `view` and a throwing `view` are all
- * "no evidence" and take the documented `no-toolset` path: the substitution
- * proceeds and records that it ran without admission evidence. Refusing on
- * absence would silently disable the feature on paths we cannot enumerate,
- * while a real model step always carries one (row 7).
+ * Two host generations carry the same fact under different names. 0.2.x gives
+ * `toolSet` and `view(scope)` takes the exact requesting agent; 0.3.0 gives
+ * `toolStep.declarations`, the step's resolved definitions. `toolSet` is read
+ * first so a transition build that carries both keeps its exact-scope answer.
+ * A missing `toolSet`, a missing `view`, a throwing `view` and a missing
+ * `toolStep` are all "no evidence" and take the documented `no-toolset` path:
+ * the substitution proceeds and records that it ran without admission
+ * evidence. Refusing on absence would silently disable the feature on paths we
+ * cannot enumerate, while a real model step always carries one (row 7).
  */
 function admissionViewOf(exec: PostExecuteExec | undefined): ((tool: string) => boolean) | undefined {
   const toolSet = exec?.toolSet
-  if (toolSet == null || typeof toolSet.view !== 'function') return undefined
-  try {
-    const view = toolSet.view(exec?.agent)
-    if (view == null || typeof view.has !== 'function') return undefined
-    return (tool: string) => view.has(tool) === true
-  } catch {
-    return undefined
+  if (toolSet != null && typeof toolSet.view === 'function') {
+    try {
+      const view = toolSet.view(exec?.agent)
+      if (view != null && typeof view.has === 'function') {
+        return (tool: string) => view.has(tool) === true
+      }
+    } catch {
+      return undefined
+    }
   }
+  const step = exec?.toolStep
+  if (step == null || !Array.isArray(step.declarations)) return undefined
+  const declared = new Set<string>()
+  for (const definition of step.declarations) {
+    const name = (definition as { name?: unknown } | null | undefined)?.name
+    if (typeof name === 'string') declared.add(name)
+  }
+  return (tool: string) => declared.has(tool)
 }
 
 /**

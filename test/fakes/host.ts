@@ -71,7 +71,10 @@ async function* emptyStream(): AsyncGenerator<StreamChunk> {
 }
 
 /** Build a fake host; `overrides` replace members shallowly. */
-export function fakeHost(overrides: Record<string, unknown> = {}): any {
+export function fakeHost(
+  overrides: Record<string, unknown> = {},
+  options: { toolsInclude?: boolean } = {},
+): any {
   const registrations: Registered[] = []
   const hooks = new Map<string, ((...args: any[]) => unknown)[]>()
   const sections = new Map<string, Section>()
@@ -82,6 +85,14 @@ export function fakeHost(overrides: Record<string, unknown> = {}): any {
     registrations.push({ def, when: opts?.when })
   }
   const resolve = (): readonly unknown[] => registrations.map(registration => registration.def)
+  // 0.3.0's `tools.include(registry)`: the host asks the included registry
+  // which tools one Agent sees. Opt-in, because the plugin prefers it whenever
+  // it exists and the older assertions are written against `register`.
+  const included: Array<{ get(name: string, scope?: unknown): unknown; getAll(scope?: unknown): readonly unknown[] }> = []
+  const include = (registry: (typeof included)[number]): (() => void) => {
+    included.push(registry)
+    return () => {}
+  }
 
   const host: any = {
     // --- tool registry: record the definition and its `when` predicate ---
@@ -91,7 +102,13 @@ export function fakeHost(overrides: Record<string, unknown> = {}): any {
     register,
     resolve,
     definitions: registrations,
-    tools: { register, resolve, definitions: registrations },
+    tools: {
+      register,
+      resolve,
+      definitions: registrations,
+      ...(options.toolsInclude === true ? { include, included } : {}),
+    },
+    included,
 
     /**
      * Cordis's dynamic injection: run `callback` in a child fiber once every
@@ -300,6 +317,9 @@ export function fakeHost(overrides: Record<string, unknown> = {}): any {
       return registrations.some(entry => (entry.def as { name?: unknown } | null)?.name === name)
     },
     async visible(name: string, agent: AgentLike): Promise<boolean> {
+      // 0.3.0 answers through the included registry; there is no `when`.
+      const registry = included[0]
+      if (registry !== undefined) return registry.get(name, agent) !== undefined
       const registration = registrations.find(
         entry => (entry.def as { name?: unknown } | null)?.name === name,
       )
