@@ -8,6 +8,17 @@ This file records user-visible changes. Format follows Keep a Changelog; version
 Design rationale lives in `docs/superpowers/specs/`; the release-acceptance procedure is in
 `docs/RELEASE.md`.
 
+## [0.5.1] - 2026-12-13
+
+0.5.0 的评审修复。投影与替换的运行时行为不变。
+
+- 重复挂载防护改用写在宿主服务对象上的标记，并在插件 fiber 卸载时清除；0.5.0 的 `WeakSet`
+  以 `ctx.systemPrompt` 为键，而 cordis 每次读服务都返回新代理，标记在真实宿主上永不命中（#26）。
+- 准入守卫在 `toolSet.view` 抛错时继续读 `toolStep.declarations`，不再丢掉过渡宿主的证据（#26）。
+- 设置页先按状态码映射 401/403 再解析响应体；0.3.x 的纯文本 401 不再显示成网络错误（#26）。
+- 同步四份文档：`operating.md` 的两处旧版本号、`README.en.md` 的裸 curl 说明、`RELEASE.md` 的
+  0.2.3-rc.5 区间断言与 `toolSet`/`toolStep` 顺序、`scripts/README.md` 的验证版本清单（#26）。
+
 ## [0.5.0] - 2026-12-12
 
 适配 DSH `0.3.0-rc.1`，同时保留 0.2.2 这条线。0.3.0 把三处宿主 API 换了名字，其中两处不会报错，
@@ -15,7 +26,8 @@ Design rationale lives in `docs/superpowers/specs/`; the release-acceptance proc
 
 - `engines.dsh` 放宽为 `>=0.2.2-rc.4 <0.4.0-0`：0.3.0-rc.1 之前会被装载前检查直接拒绝（#25）。
 - `boost` 工具的可见性在 0.3.x 改走 `ctx.tools.include(registry)` 的 per-Agent 集合，0.2.x 仍用
-  `register(def, { when })`；两条路径读同一份判定缓存，作用域外会话每请求的 399 token 仍然不付（#25）。
+  `register(def, { when })`；两条路径读同一份判定缓存，作用域外会话从第二个 step 起不再付 399
+  （首个 step 与 0.2.x 一样是冷缓存 fail-open，每个会话一次）（#25）。
 - 替换的准入守卫在 0.3.x 读 `exec.toolStep.declarations`，0.2.x 读 `exec.toolSet`；0.3.x 上不再
   永久走 `no-toolset` 失败开放（#25）。
 - 设置页路由注册时声明 `auth: 'required'`；0.3.x 的 `connection.admit` 因缺

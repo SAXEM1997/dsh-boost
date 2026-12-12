@@ -91,10 +91,16 @@ function admissionOf(
   }
 }
 
-/** Whether a throw is cordis refusing a service read the caller did not inject. */
+/**
+ * Whether a throw is cordis refusing the exact service read 0.3.0's `admit`
+ * makes. The property name is part of the match on purpose: cordis throws the
+ * same sentence for every un-injected service, and only this one is known to
+ * sit behind the host's route gate. A wider match would turn any such throw
+ * into permission on a host that has no gate (0.2.x ignores `auth`).
+ */
 function missingInjectOf(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
-  return message.includes('without inject')
+  return message.includes('"connection.authentication"') && message.includes('without inject')
 }
 
 /** Where the deployment declared its trusted hosts, across host generations. */
