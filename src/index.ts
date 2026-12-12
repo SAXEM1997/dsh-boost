@@ -84,11 +84,22 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The dsh host line this build was verified against (`engines.dsh`). */
-const VERIFIED_HOST_VERSION = '0.2.2-rc.4'
+/**
+ * The dsh host builds this release was exercised against (`engines.dsh`).
+ *
+ * One entry per supported line: 0.2.2-rc.4 and rc.5 share every host API this
+ * plugin reads, and 0.3.0-rc.1 is the generation that replaced `toolSet` with
+ * `toolStep`, `register(def, { when })` with `include(registry)`, and route
+ * admission with a host-side gate. A version outside the declared range is a
+ * warning; a version inside it but absent here is only a note.
+ */
+const VERIFIED_HOST_VERSIONS = ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1'] as const
+
+/** The verified builds as one phrase for log lines. */
+const VERIFIED_HOST_LIST = VERIFIED_HOST_VERSIONS.join(', ')
 
 /**
- * Whether a reported version names the verified release, ignoring build
+ * Whether a reported version names a verified release, ignoring build
  * metadata.
  *
  * The host's compatibility preflight compares with
@@ -102,7 +113,7 @@ function isVerifiedHostVersion(version: string): boolean {
     const build = value.indexOf('+')
     return build === -1 ? value : value.slice(0, build)
   }
-  return core(version) === core(VERIFIED_HOST_VERSION)
+  return VERIFIED_HOST_VERSIONS.some(verified => core(version) === core(verified))
 }
 
 /** One parsed semantic version; build metadata is discarded. */
@@ -363,17 +374,17 @@ function hostVersionOf(ctx: PluginContext): string | undefined {
  * this build did not verify may still work.
  *
  * The check is against the **declared range**, not exact equality (review row
- * 51): `engines.dsh` is `>=0.2.2-rc.4 <0.2.3-0`, and the host's preflight
- * accepts rc.5 and the 0.2.2 release. Warning on those told operators to
- * distrust a host the manifest itself accepts. Inside the range but not the
- * verified build is an informational note; outside it is the warning.
+ * 51): `engines.dsh` is `>=0.2.2-rc.4 <0.4.0-0`, and the host's preflight
+ * accepts every 0.2.2 and 0.3.x build. Warning on those told operators to
+ * distrust a host the manifest itself accepts. Inside the range but not one of
+ * the verified builds is an informational note; outside it is the warning.
  */
 function reportHostVersion(ctx: PluginContext): void {
   const version = hostVersionOf(ctx)
   const range = declaredHostRangeOf()
   if (version === undefined) {
     ctx.logger?.info?.(
-      `dsh-boost: dsh host version unknown (verified against ${VERIFIED_HOST_VERSION}${range === undefined ? '' : `; declared range ${range}`}); compatibility cannot be checked`,
+      `dsh-boost: dsh host version unknown (verified against ${VERIFIED_HOST_LIST}${range === undefined ? '' : `; declared range ${range}`}); compatibility cannot be checked`,
     )
     return
   }
@@ -392,7 +403,7 @@ function reportHostVersion(ctx: PluginContext): void {
   }
   if (!accepted) {
     ctx.logger?.warn?.(
-      `dsh-boost: ${ERR_HOST_VERSION_MISMATCH}: this build is verified against dsh ${VERIFIED_HOST_VERSION} (declared range ${range}), but the host reports ${version}, which is outside it; continuing, but a renamed host API may make the plugin inert`,
+      `dsh-boost: ${ERR_HOST_VERSION_MISMATCH}: this build is verified against dsh ${VERIFIED_HOST_LIST} (declared range ${range}), but the host reports ${version}, which is outside it; continuing, but a renamed host API may make the plugin inert`,
     )
     return
   }
@@ -403,7 +414,7 @@ function reportHostVersion(ctx: PluginContext): void {
   // Inside the range the manifest accepts, so this is not a mismatch — just not
   // the exact build the plugin was exercised against.
   ctx.logger?.info?.(
-    `dsh-boost: dsh host ${version} is within the declared range ${range}, but not the exact build this was verified against (${VERIFIED_HOST_VERSION}); continuing`,
+    `dsh-boost: dsh host ${version} is within the declared range ${range}, but not one of the builds this was verified against (${VERIFIED_HOST_LIST}); continuing`,
   )
 }
 
@@ -694,7 +705,9 @@ async function warmVisibility(
   agent: unknown,
   sessionId: string,
   workspaces: Map<string, string>,
+  gate: ToolGate,
 ): Promise<boolean> {
+  let visible = false
   try {
     const result = await resolveWorkspace(scope, agent, registry())
     // The map carries identity, `scope.judgement` carries visibility: cache the
@@ -702,11 +715,14 @@ async function warmVisibility(
     // two. A stale id therefore cannot outlive a visibility change.
     if (typeof result.workspaceId === 'string') workspaces.set(sessionId, result.workspaceId)
     else workspaces.delete(sessionId)
-    return result.visible
+    visible = result.visible
   } catch {
     // `resolveWorkspace` is total; this contains a foreign registry.
-    return false
   }
+  // The same source as the 0.2.x `when` predicate: the cache a successful warm
+  // just wrote. A warm that failed leaves it cold, and cold reads as visible.
+  gate?.(agent, scope.peekJudgement(sessionId) ?? true)
+  return visible
 }
 
 /** Remember the effective route the selector call must inherit. */
@@ -860,6 +876,7 @@ function wireSessionEvents(
   counters: ProjectionCounters,
   missing: Set<string>,
   ownsSection: boolean,
+  gate: () => ToolGate,
 ): void {
   /** Session ids seen at `agent/pre-step`; a `llm/stream` without a request is drift. */
   const preStepSeen = new Set<string>()
@@ -919,7 +936,7 @@ function wireSessionEvents(
         if (ownsSection) counters.protocolSuppressed()
         return ownsSection ? patchProtocolSection(resolved, false) : resolved
       }
-      const visible = await warmVisibility(scope, registry, agent, sessionId, workspaces)
+      const visible = await warmVisibility(scope, registry, agent, sessionId, workspaces, gate())
       // A foreign plugin owns the section name (row 32): warm the judgement the
       // decision path needs, but never rewrite another plugin's text.
       if (!ownsSection) return resolved
@@ -976,7 +993,7 @@ function wireSessionEvents(
       // non-deprecated seam, so visibility no longer depends on the
       // deprecated `agent/request` event.
       if (!assembleSeen) {
-        await warmVisibility(scope, registry, request.agent, sessionId, workspaces)
+        await warmVisibility(scope, registry, request.agent, sessionId, workspaces, gate())
       }
     }
     return next()
@@ -1010,7 +1027,7 @@ function wireSessionEvents(
           // Same as the pre-step observation: history is an estimate.
         }
         if (!assembleSeen) {
-          await warmVisibility(scope, registry, request.agent, sessionId, workspaces)
+          await warmVisibility(scope, registry, request.agent, sessionId, workspaces, gate())
         }
       }
     }
@@ -1178,6 +1195,9 @@ function wireSessionEvents(
   }
 }
 
+/** Writes one Agent's tool visibility; `undefined` when the host has no gate. */
+type ToolGate = ((agent: unknown, visible: boolean) => void) | undefined
+
 /**
  * Register the `boost` tool family.
  *
@@ -1196,7 +1216,7 @@ function wireSessionEvents(
  *    A bug in this predicate must never remove the control plane.
  * 2. The visibility cache has no answer yet → **show**, for the same reason.
  *    A host that assembles before listing tools warms it, so this window is a
- *    host whose `when` runs before `system-prompt/assemble` — not "the first
+ *    host whose lookup runs before `system-prompt/assemble` — not "the first
  *    few steps" of every session.
  * 3. Otherwise the cached judgement, which is exactly what the protocol
  *    section uses — the two must never disagree about a workspace.
@@ -1205,11 +1225,49 @@ function wireSessionEvents(
  * workspace. The settings page writes the same four fields through the same
  * CAS, so the control plane survives; what is lost is the in-chat path, which
  * only mattered while the page was unavailable.
+ *
+ * ## Two host generations
+ *
+ * 0.2.x has no `tools.include`: `register(def, { when })` asks the host per
+ * step, and the predicate reads the cache. 0.3.0 dropped the second argument
+ * and added `include(registry)`, which the host consults per Agent; this
+ * module includes a two-method registry and writes the same judgement into it
+ * after every warm. The registry answers **visible** when it holds no entry
+ * for an Agent — rule 2 expressed in the other API.
+ *
+ * Returns the writer the warm calls; `undefined` on 0.2.x, where the `when`
+ * closure already reads the cache itself.
  */
-function registerBoostTool(ctx: PluginContext, deps: BoostDeps): void {
+function registerBoostTool(ctx: PluginContext, deps: BoostDeps): ToolGate {
   // Annotating with the host's ToolDefinition makes a host-side tightening a
   // build error instead of a runtime registration failure.
   const definition: ToolDefinition = boostTool(deps)
+
+  const include = ctx.tools.include
+  if (typeof include === 'function') {
+    const hidden = new WeakSet<object>()
+    const shows = (scope: unknown): boolean =>
+      scope === undefined || typeof scope !== 'object' || scope === null || !hidden.has(scope)
+    const registry = {
+      get(name: string, scope?: unknown): unknown {
+        return name === definition.name && shows(scope) ? definition : undefined
+      },
+      getAll(scope?: unknown): readonly unknown[] {
+        return shows(scope) ? [definition] : []
+      },
+    }
+    // Include first: the host asks this registry from the next tools.resolve
+    // on. `effect` only ties the disposer to the plugin's lifetime, so a
+    // context without it still gets a working gate.
+    const dispose = include.call(ctx.tools, registry)
+    ctx.effect?.(() => dispose)
+    ctx.logger?.info?.('dsh-boost: tool visibility gate: per-Agent registry (host includes tools)')
+    return (agent, visible) => {
+      if (typeof agent !== 'object' || agent === null) return
+      if (visible) hidden.delete(agent)
+      else hidden.add(agent)
+    }
+  }
 
   ctx.tools.register(definition, {
     when: ({ agent }) => {
@@ -1219,6 +1277,8 @@ function registerBoostTool(ctx: PluginContext, deps: BoostDeps): void {
       return known ?? true
     },
   })
+  ctx.logger?.info?.('dsh-boost: tool visibility gate: per-step when')
+  return undefined
 }
 
 /**
@@ -1282,6 +1342,19 @@ type DeferredMount = {
  * failure, so the remaining mounts still happen (review row 32).
  */
 function mountHooks(ctx: PluginContext, deps: HookDeps, missing: Set<string>): MountOutcome {
+  const registry = ctx.systemPrompt as object | undefined
+  // 0.3.0+ accepts a duplicate section silently, so the host's error can no
+  // longer be the mount marker. The registry identity can: this module marks
+  // every prompt registry it mounted into, and a second apply over the same
+  // one must register nothing — not the section, not the hooks, not the tool.
+  if (registry !== undefined && mountedRegistries.has(registry)) {
+    duplicateMountAttempts += 1
+    ctx.logger?.warn?.(
+      `dsh-boost: ERR_BOOST_ALREADY_MOUNTED: duplicate apply #${duplicateMountAttempts} found an existing mount; registration skipped`,
+    )
+    return { alreadyMounted: true, ownsSection: ownSectionRegistries.has(registry) }
+  }
+
   const deferred: DeferredMount[] = []
   let sectionError: unknown
   let registrationError: unknown
@@ -1315,20 +1388,11 @@ function mountHooks(ctx: PluginContext, deps: HookDeps, missing: Set<string>): M
   }
 
   let ownsSection = false
-  const registry = ctx.systemPrompt as object | undefined
   if (sectionError !== undefined && isDuplicateSectionError(sectionError)) {
-    if (registry !== undefined && mountedRegistries.has(registry)) {
-      duplicateMountAttempts += 1
-      ctx.logger?.warn?.(
-        `dsh-boost: ERR_BOOST_ALREADY_MOUNTED: duplicate apply #${duplicateMountAttempts} found an existing mount; registration skipped (${messageOf(sectionError)})`,
-      )
-      return {
-        alreadyMounted: true,
-        ownsSection: registry !== undefined && ownSectionRegistries.has(registry),
-      }
-    }
-    // The name is taken, but not by this module: the message alone cannot tell
-    // our previous apply from another plugin using the same section name.
+    // The early check did not attribute this registry to this module: either
+    // another plugin owns the name, or a previous apply registered the section
+    // and then failed before marking the registry. Both leave the section text
+    // alone, so the remaining mounts happen independently.
     missing.add(MOUNT_SECTION)
     ctx.logger?.warn?.(
       `dsh-boost: ERR_BOOST_SECTION_REGISTER_FAILED: prompt section "${PROTOCOL_NAME}" is registered by another plugin; mounting the remaining hooks independently (${messageOf(sectionError)})`,
@@ -1718,6 +1782,11 @@ export function apply(ctx: PluginContext, config: unknown): void {
     const mounts = mountHooks(ctx, deps, missingMounts)
     if (mounts.alreadyMounted) return
 
+    // The tool is registered after these deps exist, but the warm that feeds
+    // its visibility runs from the listeners below: one shared slot, so the
+    // gate and the judgement can never be two different answers.
+    const toolGateRef: { current: ToolGate } = { current: undefined }
+
     // The clock/visibility warm and the session-end cleanup. Wired separately
     // so a host that cannot accept these events still gets the tool below.
     // `wireSessionEvents` mounts each listener in its own try/catch: a throw at
@@ -1737,6 +1806,7 @@ export function apply(ctx: PluginContext, config: unknown): void {
         projectionCounters,
         missingMounts,
         mounts.ownsSection,
+        () => toolGateRef.current,
       )
     } catch (error) {
       // Only an assembly bug reaches here; each listener mount is contained.
@@ -1780,7 +1850,7 @@ export function apply(ctx: PluginContext, config: unknown): void {
           return sessions.latestUsage()
         },
       }
-      registerBoostTool(ctx, boostDeps)
+      toolGateRef.current = registerBoostTool(ctx, boostDeps)
       // The settings page reads through this plugin's own route, and it reads
       // through `boostDeps` — the same object the tool spreads — so `boost
       // status` and the page can never disagree about the same workspace.

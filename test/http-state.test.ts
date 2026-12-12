@@ -139,6 +139,24 @@ test('挂一个 prefix 路由在插件自己的前缀上', async () => {
   assert.equal(server.routes.length, 1)
   assert.equal(server.routes[0]?.kind, 'prefix')
   assert.equal(server.routes[0]?.path, HTTP_API_PREFIX)
+  // 0.3.0 authenticates a route before the handler runs; 0.2.x ignores the
+  // field and the per-request admission check does the work.
+  assert.equal((server.routes[0] as { auth?: string }).auth, 'required')
+})
+
+test('0.3.0 的 admit 读不到注入服务时放行：宿主已经在 handler 之前鉴过权', async () => {
+  // The real 0.3.0-rc.1 error: `connection.admit` reads
+  // `connection.authentication`, which this plugin context does not inject.
+  const server = await createServer({
+    connection: {
+      admit: () => {
+        throw new Error('cannot get property "connection.authentication" without inject')
+      },
+    },
+  })
+  const response = await server.request('GET', `${HTTP_API_PREFIX}/state`, { host: LOOPBACK })
+  assert.equal(response.status, 200)
+  assert.equal(response.body?.status?.ok, true)
 })
 
 test('loopback 的 GET 拿到四块状态，工作区列表可用', async () => {

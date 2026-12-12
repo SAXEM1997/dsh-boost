@@ -254,8 +254,10 @@ test('tools.register 抛错时独立告警带稳定码，不冒充 hook 注册�
 test('engines.dsh declares the verified host range, not a bare pin (row 2)', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   // The host's compatibility preflight runs `semver.satisfies(..., {includePrerelease:true})`,
-  // so the range must admit rc.5 (byte-identical host packages) without admitting 0.2.3.
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.4 <0.2.3-0')
+  // so the range must admit every 0.2.2 build and the 0.3.x line this release
+  // supports (0.3.0-rc.1 replaced toolSet/`when`/route admission), while still
+  // excluding the next minor.
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.4 <0.4.0-0')
 })
 
 test('apply 记录解析到的宿主版本，匹配时只记 info', () => {
@@ -287,7 +289,7 @@ test('apply 在声明范围之外的宿主版本上告警 ERR_HOST_VERSION_MISMA
   const host = fakeHost({
     get: (name: string) =>
       name === 'pluginPackages'
-        ? { packageOf: () => ({ name: '@deepseek-ai/dsh-app-boot', version: '0.2.3' }) }
+        ? { packageOf: () => ({ name: '@deepseek-ai/dsh-app-boot', version: '0.4.0' }) }
         : undefined,
     logger: { info: (msg: string) => infos.push(msg), warn: (msg: string) => warnings.push(msg) },
   })
@@ -295,7 +297,7 @@ test('apply 在声明范围之外的宿主版本上告警 ERR_HOST_VERSION_MISMA
   assert.doesNotThrow(() => plugin.apply(host as unknown as PluginContext, {}))
   assert.ok(
     warnings.some(
-      msg => msg.includes('ERR_HOST_VERSION_MISMATCH') && msg.includes('0.2.3'),
+      msg => msg.includes('ERR_HOST_VERSION_MISMATCH') && msg.includes('0.4.0'),
     ),
     JSON.stringify(warnings),
   )
@@ -571,8 +573,23 @@ function applyAtVersion(version: string): { warnings: string[]; infos: string[] 
   return { warnings, infos }
 }
 
-test('row 51: rc.5 and the 0.2.2 release are inside engines.dsh — no mismatch warning', () => {
-  for (const version of ['0.2.2-rc.5', '0.2.2']) {
+test('row 51: the verified builds are inside engines.dsh — no mismatch warning', () => {
+  for (const version of ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1']) {
+    const { warnings, infos } = applyAtVersion(version)
+    assert.equal(
+      warnings.some(message => message.includes('ERR_HOST_VERSION_MISMATCH')),
+      false,
+      `${version}: ${JSON.stringify(warnings)}`,
+    )
+    assert.ok(
+      infos.some(message => message.includes(version) && message.includes('(verified)')),
+      `${version}: ${JSON.stringify(infos)}`,
+    )
+  }
+})
+
+test('row 51: a host inside the range but not verified is a note, not a warning', () => {
+  for (const version of ['0.2.2', '0.3.0', '0.3.0-rc.2']) {
     const { warnings, infos } = applyAtVersion(version)
     assert.equal(
       warnings.some(message => message.includes('ERR_HOST_VERSION_MISMATCH')),
@@ -583,17 +600,17 @@ test('row 51: rc.5 and the 0.2.2 release are inside engines.dsh — no mismatch 
       infos.some(
         message =>
           message.includes(version) &&
-          message.includes('not the exact build this was verified against'),
+          message.includes('not one of the builds this was verified against'),
       ),
       `${version}: ${JSON.stringify(infos)}`,
     )
   }
 })
 
-test('row 51: a host outside engines.dsh still warns, including the upper prerelease bound', () => {
-  // `0.2.3-alpha` is above `<0.2.3-0` because numeric identifiers sort below
-  // alphanumeric ones; it must not be accepted just because its core is 0.2.3.
-  for (const version of ['0.2.2-rc.3', '0.2.3-0', '0.2.3-alpha', '0.3.0']) {
+test('row 51: a host outside engines.dsh still warns, including both bounds', () => {
+  // `0.2.2-rc.3` is below the lower bound; `0.4.0-0` is the exclusive upper
+  // bound itself, and `0.4.0` is above it.
+  for (const version of ['0.2.2-rc.3', '0.4.0-0', '0.4.0']) {
     const { warnings } = applyAtVersion(version)
     assert.ok(
       warnings.some(
@@ -1026,6 +1043,93 @@ async function warm(host: ReturnType<typeof fakeHost>, agent: unknown): Promise<
   }
   await host.callHook('system-prompt/assemble', [assembly, { agent, scope: agent }], () => assembly)
 }
+
+test('0.3.0 宿主：可见性走 include(registry)，register 的第二参数不再被调用', async () => {
+  const host = fakeHost({}, { toolsInclude: true })
+  plugin.apply(host as unknown as PluginContext, {})
+
+  // 0.3.0's `register(tool)` takes no options; the gate is the included
+  // registry. A build that still relied on `{ when }` would register the tool
+  // here and pay the schema on every request of every session.
+  assert.equal(host.tools.definitions.length, 0, 'register must not be used when include exists')
+  assert.equal(host.included.length, 1)
+  const registry = host.included[0]
+  const agent = { session: { header: { id: 's-out', cwd: '/not-in-scope' } } }
+
+  // Cold cache: fail open, exactly like the 0.2.x predicate.
+  assert.notEqual(registry.get('boost', agent), undefined)
+
+  await warm(host, agent)
+  assert.equal(registry.get('boost', agent), undefined, 'out of scope: hidden')
+  assert.deepEqual(registry.getAll(agent), [])
+
+  // Per-Agent sets, not a global switch: another session keeps its tool.
+  const other = { session: { header: { id: 's-other', cwd: '/not-in-scope' } } }
+  assert.notEqual(registry.get('boost', other), undefined)
+  // Unscoped queries (catalog, restrictions) still see the tool.
+  assert.notEqual(registry.get('boost'), undefined)
+  // A different name is never answered.
+  assert.equal(registry.get('other', agent), undefined)
+})
+
+test('0.3.0 宿主：判为可见的会话保持可见', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-boost-vis3-'))
+  await mkdir(join(dir, 'boost'), { recursive: true })
+  await writeFile(
+    join(dir, 'boost', 'scope.json'),
+    `${JSON.stringify({
+      version: 2,
+      revision: 1,
+      mode: 'selected',
+      workspaceIds: [WORKSPACE],
+      shadow: true,
+      projection: 'shadow',
+    })}\n`,
+  )
+  const savedHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+
+  const cwd = join(dir, 'repo')
+  const host = fakeHost(
+    {
+      get: (name: string) =>
+        name === 'workspaceRegistry' ? { list: () => [{ id: WORKSPACE, path: cwd }] } : undefined,
+    },
+    { toolsInclude: true },
+  )
+  try {
+    plugin.apply(host as unknown as PluginContext, {})
+    const agent = { session: { header: { id: 's-in-scope', cwd } } }
+    assert.notEqual(host.included[0].get('boost', agent), undefined)
+    await warm(host, agent)
+    assert.notEqual(host.included[0].get('boost', agent), undefined)
+  } finally {
+    if (savedHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedHome
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('0.3.0 宿主：同名 section 不抛错时，第二次 apply 仍然什么都不挂', () => {
+  // 0.3.0 accepts a duplicate section silently, so the host's error can no
+  // longer be the mount marker. Without the registry marker the second apply
+  // would mount every hook twice and register the tool twice.
+  const warnings: string[] = []
+  const host = fakeHost({
+    systemPrompt: { section: () => undefined },
+    logger: { info: () => {}, warn: (message: string) => warnings.push(message) },
+  })
+  plugin.apply(host as unknown as PluginContext, {})
+  const hooksAfterFirst = host.hookCount('tools/post-execute')
+  plugin.apply(host as unknown as PluginContext, {})
+
+  assert.equal(host.hookCount('tools/post-execute'), hooksAfterFirst)
+  assert.equal(host.tools.definitions.length, 1, 'the tool is registered once')
+  assert.ok(
+    warnings.some(message => message.includes('ERR_BOOST_ALREADY_MOUNTED')),
+    JSON.stringify(warnings),
+  )
+})
 
 test('boost 工具在「已选中且可解析」的工作区里保持可见', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-boost-vis-'))

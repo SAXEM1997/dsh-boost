@@ -473,6 +473,40 @@ test('row 7 admission 过滤在 selector 之前：只剩 B 时不付 selector', 
   )
 })
 
+test('0.3.0 宿主：admission 从 toolStep.declarations 读，不依赖 toolSet', async () => {
+  const env = setup()
+  env.plans.set(SESSION, { goal: 'g', steps: [candidate('A', 'TRIGGER')] })
+
+  // 0.3.0-rc.1 removed `toolSet`; the step's declared tools are the same
+  // evidence under a new name. `read` is declared, so the candidate is admitted.
+  await runPost(env.host, 'TRIGGER here', { kind: 'accept' }, {
+    toolSet: undefined,
+    toolStep: { declarations: [{ name: 'read' }] },
+  })
+
+  assert.equal(env.queue.peek(SESSION)?.candidateId, 'A')
+  assert.equal(
+    env.receipts.some((r) => r.code === 'substitute-skipped:no-toolset'),
+    false,
+    'declarations are evidence; the absence note is for no evidence at all',
+  )
+})
+
+test('0.3.0 宿主：declarations 不含该工具时同样弃权', async () => {
+  const env = setup()
+  env.plans.set(SESSION, { goal: 'g', steps: [candidate('A', 'TRIGGER')] })
+
+  // Same shape as the 0.2.x filter: a `read` candidate in a step that declared
+  // only `grep` must not be parked, or the host would reject the dispatch.
+  await runPost(env.host, 'TRIGGER here', { kind: 'accept' }, {
+    toolSet: undefined,
+    toolStep: { declarations: [{ name: 'grep' }] },
+  })
+
+  assert.equal(env.queue.peek(SESSION), undefined)
+  assert.ok(env.receipts.some((r) => r.kind === 'skip' && r.code === 'no-candidate'))
+})
+
 test('row 7 取不到 toolSet 时照常替换，但写 substitute-skipped:no-toolset', async () => {
   const env = setup()
   env.plans.set(SESSION, { goal: 'g', steps: [candidate('A', 'TRIGGER')] })

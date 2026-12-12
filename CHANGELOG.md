@@ -8,6 +8,21 @@ This file records user-visible changes. Format follows Keep a Changelog; version
 Design rationale lives in `docs/superpowers/specs/`; the release-acceptance procedure is in
 `docs/RELEASE.md`.
 
+## [0.5.0] - 2026-12-12
+
+适配 DSH `0.3.0-rc.1`，同时保留 0.2.2 这条线。0.3.0 把三处宿主 API 换了名字，其中两处不会报错，
+只会静默降级；这个版本按能力探测同时支持两条线，不按版本号分支。
+
+- `engines.dsh` 放宽为 `>=0.2.2-rc.4 <0.4.0-0`：0.3.0-rc.1 之前会被装载前检查直接拒绝（#25）。
+- `boost` 工具的可见性在 0.3.x 改走 `ctx.tools.include(registry)` 的 per-Agent 集合，0.2.x 仍用
+  `register(def, { when })`；两条路径读同一份判定缓存，作用域外会话每请求的 399 token 仍然不付（#25）。
+- 替换的准入守卫在 0.3.x 读 `exec.toolStep.declarations`，0.2.x 读 `exec.toolSet`；0.3.x 上不再
+  永久走 `no-toolset` 失败开放（#25）。
+- 设置页路由注册时声明 `auth: 'required'`；0.3.x 的 `connection.admit` 因缺
+  `connection.authentication` 注入而抛错时按「宿主已鉴权」放行，其余抛错仍按拒绝处理（#25）。
+- 0.3.x 不再对重复的提示段抛错，所以「已挂载」改用 registry 身份判定；热重载的第二次 `apply`
+  不会再重复挂载钩子（#25）。
+
 ## [0.4.10] - 2026-11-27
 
 发版说明的格式固定为变更清单。插件本身没有改动。
