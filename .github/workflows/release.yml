@@ -37,8 +37,9 @@
 #
 # THE RETRY BUDGETS ARE MEASURED, NOT GUESSED. npm's packument lagged the
 # publish by 5m03s on 0.4.7 (ten failed `npm pack` attempts before the eleventh
-# succeeded), and the budget here was 5m30s — 27 seconds of margin. Both loops
-# now allow 20 minutes, and `sleep` is skipped after the final attempt.
+# succeeded), and the budget here was 5m30s — 27 seconds of margin. The
+# publish-conflict wait allows 9m30s and the pack loop 20 minutes; `sleep` is
+# skipped after the final attempt.
 #
 # RE-RUNS ARE IDEMPOTENT AND THEY ARE VERIFIED, NOT ASSUMED. Every step after
 # the gate is conditional on state it reads first, so a re-run finishes a
@@ -165,18 +166,16 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          # `npm view` reads the same packument as `npm pack`, so a version that
-          # was published seconds ago can still 404 here. Ask, wait, ask again —
-          # this is the check whose failure mode is a 409 five minutes later.
-          published=no
-          for attempt in $(seq 1 20); do
-            if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
-              published=yes
-              break
-            fi
-            echo "attempt $attempt: $VERSION not visible on the registry yet"
-            [ "$attempt" -lt 20 ] && sleep 30
-          done
+          # One question, not a retry. A version that has never been published
+          # cannot appear here however long the probe waits, so a pre-publish
+          # loop burns its whole budget on every first release. The wait that
+          # can end belongs after a failed publish, where a stale packument or
+          # a 409 actually has a chance of resolving.
+          if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
+            published=yes
+          else
+            published=no
+          fi
           released=no
           if gh release view "v$VERSION" >/dev/null 2>&1; then released=yes; fi
           echo "published=$published released=$released"
@@ -200,10 +199,49 @@ jobs:
           fi
 
       - name: publish
+        id: publish
         if: steps.state.outputs.published == 'no' && inputs.dry_run != true
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          if npm publish 2>&1 | tee /tmp/publish.log; then
+            exit 0
+          fi
+          output=$(cat /tmp/publish.log)
+          # A conflict means the version already exists; a stale packument can
+          # hide that from the probe. Wait for visibility rather than failing on
+          # a publish that did not need to happen. Anything else is real and
+          # must not cost ten minutes of retries. The classifier reads npm's
+          # own error lines: `prepublishOnly` prints the whole gate, and a test
+          # name containing "409" must not look like a conflict.
+          if ! printf '%s' "$output" | node scripts/publish-conflict.mjs; then
+            echo "::error::npm publish failed"
+            exit 1
+          fi
+          for attempt in $(seq 1 20); do
+            if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
+              # This path reaches a published version with `published=no` in
+              # the state step, so it repeats that step's moved-tag check: a
+              # re-run may not paper over a tag that points at another commit.
+              RECORDED=$(npm view "dsh-boost@$VERSION" gitHead 2>/dev/null || true)
+              if [ -z "$RECORDED" ]; then
+                echo "::warning::registry records no gitHead for $VERSION; cannot prove the tag did not move"
+              elif [ "$RECORDED" != "$GITHUB_SHA" ]; then
+                echo "::error::v$VERSION was published from $RECORDED but this tag points at $GITHUB_SHA. The tag moved; publish a new version instead of re-pointing an existing one."
+                exit 1
+              else
+                echo "v$VERSION was published from $GITHUB_SHA — the tag has not moved"
+              fi
+              echo "$VERSION is visible; the failure was already-published"
+              exit 0
+            fi
+            echo "attempt $attempt: $VERSION still not visible"
+            [ "$attempt" -lt 20 ] && sleep 30
+          done
+          echo "::error::npm publish failed and $VERSION never became visible"
+          exit 1
 
       # Registry metadata can be visible minutes before the tarball is
       # downloadable, so `npm pack` is retried rather than trusted once. Taking
