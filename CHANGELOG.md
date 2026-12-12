@@ -8,6 +8,19 @@ This file records user-visible changes. Format follows Keep a Changelog; version
 Design rationale lives in `docs/superpowers/specs/`; the release-acceptance procedure is in
 `docs/RELEASE.md`.
 
+## [0.5.2] - 2026-12-13
+
+发布流水线与测试基建；运行时行为不变。
+
+- `release.yml` 的状态探针改为单次 `npm view`，重试挪到 `npm publish` 报冲突（409）之后：
+  首次发布不再在探针上空转 9m36s；真正的失败（鉴权、网络）不再等满十分钟（#27）。
+- `test/release-workflow.test.ts` 新增两条机械断言：探针不得有循环/睡眠，publish 必须识别
+  冲突并等待（#27）。
+- `ui/src/api.ts` 的 `fetchState`/`saveScope` 补 7 条单测（401/403 纯文本、401 JSON、
+  500 正文码、可读载荷、保存成功与拒绝），测试 `tsconfig` 加 `DOM` lib；`api.ts` 的
+  `api-prefix` 导入补 `.js` 扩展名以便 NodeNext 解析（#27）。
+- 修 `mountHooks` 注释里「registry identity」的残留措辞（#27）。
+
 ## [0.5.1] - 2026-12-13
 
 0.5.0 的评审修复。投影与替换的运行时行为不变。

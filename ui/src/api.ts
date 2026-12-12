@@ -4,7 +4,7 @@
  * Every failure arrives as a stable code, never as prose, because the page
  * decides what to say — and whether to keep a draft — from the code alone.
  */
-import { HTTP_API_PREFIX } from '../../src/shared/api-prefix'
+import { HTTP_API_PREFIX } from '../../src/shared/api-prefix.js'
 import type { StatePayload, WorkspaceListing } from '../../src/shared/api-types.js'
 
 export type { StatePayload, WorkspaceEntry, WorkspaceListing } from '../../src/shared/api-types.js'

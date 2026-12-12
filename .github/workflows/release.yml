@@ -165,18 +165,16 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          # `npm view` reads the same packument as `npm pack`, so a version that
-          # was published seconds ago can still 404 here. Ask, wait, ask again —
-          # this is the check whose failure mode is a 409 five minutes later.
-          published=no
-          for attempt in $(seq 1 20); do
-            if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
-              published=yes
-              break
-            fi
-            echo "attempt $attempt: $VERSION not visible on the registry yet"
-            [ "$attempt" -lt 20 ] && sleep 30
-          done
+          # One question, not a retry. A version that has never been published
+          # cannot appear here however long the probe waits, so a pre-publish
+          # loop burns its whole budget on every first release. The wait that
+          # can end belongs after a failed publish, where a stale packument or
+          # a 409 actually has a chance of resolving.
+          if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
+            published=yes
+          else
+            published=no
+          fi
           released=no
           if gh release view "v$VERSION" >/dev/null 2>&1; then released=yes; fi
           echo "published=$published released=$released"
@@ -203,7 +201,35 @@ jobs:
         if: steps.state.outputs.published == 'no' && inputs.dry_run != true
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          if output=$(npm publish 2>&1); then
+            echo "$output"
+            exit 0
+          fi
+          echo "$output"
+          # A conflict means the version already exists; a stale packument can
+          # hide that from the probe. Wait for visibility rather than failing on
+          # a publish that did not need to happen. Any other failure is real
+          # and must not cost ten minutes of retries.
+          case "$output" in
+            *409*|*EPUBLISHCONFLICT*|*"cannot publish over"*) ;;
+            *)
+              echo "::error::npm publish failed"
+              exit 1
+              ;;
+          esac
+          for attempt in $(seq 1 20); do
+            if npm view "dsh-boost@$VERSION" version >/dev/null 2>&1; then
+              echo "$VERSION is visible; the failure was already-published"
+              exit 0
+            fi
+            echo "attempt $attempt: $VERSION still not visible"
+            [ "$attempt" -lt 20 ] && sleep 30
+          done
+          echo "::error::npm publish failed and $VERSION never became visible"
+          exit 1
 
       # Registry metadata can be visible minutes before the tarball is
       # downloadable, so `npm pack` is retried rather than trusted once. Taking

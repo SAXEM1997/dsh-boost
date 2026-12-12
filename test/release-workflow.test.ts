@@ -98,11 +98,27 @@ test('the gate runs, and the negative cases run with it', () => {
 test('the publish step is the only one holding the npm token', () => {
   const withToken = steps.filter((s) => s.env?.['NODE_AUTH_TOKEN'] === '${{ secrets.NPM_TOKEN }}')
   assert.equal(withToken.length, 2, 'the state probe and the publish step need it; nothing else does')
-  const publish = steps.find((s) => runOf(s).trim() === 'npm publish')
+  const publish = steps.find((s) => runOf(s).includes('npm publish'))
   assert.ok(publish, 'no step runs `npm publish`')
   assert.equal(publish.env?.['NODE_AUTH_TOKEN'], '${{ secrets.NPM_TOKEN }}')
   // `if:` is what keeps a dry run from publishing; without it, dispatch publishes.
   assert.match(publish.if ?? '', /dry_run/, 'the publish step must be skipped by a dry run')
+})
+
+test('the state probe asks once; the wait lives after a failed publish', () => {
+  // A version that has never been published cannot appear in the packument,
+  // so a pre-publish retry loop burns its whole budget on every first release
+  // (0.5.0: 9m36s doing nothing). The probe must be a single question.
+  const state = runOf(byId('state'))
+  assert.match(state, /npm view/, 'the probe must still ask the registry')
+  assert.doesNotMatch(state, /seq 1 \d+/, 'the probe must not loop')
+  assert.doesNotMatch(state, /sleep \d+/, 'the probe must not sleep')
+
+  // The retry that can end belongs where the failure is a conflict or a stale
+  // packument: after `npm publish` reports one.
+  const publish = runOf(steps.find((s) => runOf(s).includes('npm publish'))!)
+  assert.match(publish, /409|EPUBLISHCONFLICT/, 'a conflict must be recognised')
+  assert.match(publish, /seq 1 \d+/, 'a conflict must be waited out')
 })
 
 test('the registry retry budget outlasts the lag we measured', () => {

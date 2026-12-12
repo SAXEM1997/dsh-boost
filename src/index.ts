@@ -1376,8 +1376,8 @@ type DeferredMount = {
  * Returns `alreadyMounted` when this module already registered into the same
  * prompt registry (the mount marker): a previous apply owns every mount and
  * this one must register nothing. 0.3.0 accepts a duplicate section silently,
- * so the host's error can no longer be the marker; the registry identity is
- * checked before anything is registered. A duplicate error that does reach the
+ * so the host's error can no longer be the marker; the marker is checked
+ * before anything is registered. A duplicate error that does reach the
  * section (0.2.x) therefore comes from another plugin and is a section-mount
  * failure, so the remaining mounts still happen (review row 32).
  */
