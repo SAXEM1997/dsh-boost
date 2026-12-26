@@ -254,10 +254,11 @@ test('tools.register 抛错时独立告警带稳定码，不冒充 hook 注册�
 test('engines.dsh declares the verified host range, not a bare pin (row 2)', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   // The host's compatibility preflight runs `semver.satisfies(..., {includePrerelease:true})`,
-  // so the range must admit every 0.2.2 build and the 0.3.x line this release
-  // supports (0.3.0-rc.1 replaced toolSet/`when`/route admission), while still
-  // excluding the next minor.
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.4 <0.4.0-0')
+  // so the range must admit every 0.2.2, 0.3.x and 0.4.x build this release
+  // supports (0.3.0-rc.1 replaced toolSet/`when`/route admission; 0.4.0-rc.1
+  // moved the un-injected-service error spelling), while still excluding the
+  // next minor.
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.4 <0.5.0-0')
 })
 
 test('apply 记录解析到的宿主版本，匹配时只记 info', () => {
@@ -289,7 +290,7 @@ test('apply 在声明范围之外的宿主版本上告警 ERR_HOST_VERSION_MISMA
   const host = fakeHost({
     get: (name: string) =>
       name === 'pluginPackages'
-        ? { packageOf: () => ({ name: '@deepseek-ai/dsh-app-boot', version: '0.4.0' }) }
+        ? { packageOf: () => ({ name: '@deepseek-ai/dsh-app-boot', version: '0.5.0' }) }
         : undefined,
     logger: { info: (msg: string) => infos.push(msg), warn: (msg: string) => warnings.push(msg) },
   })
@@ -297,7 +298,7 @@ test('apply 在声明范围之外的宿主版本上告警 ERR_HOST_VERSION_MISMA
   assert.doesNotThrow(() => plugin.apply(host as unknown as PluginContext, {}))
   assert.ok(
     warnings.some(
-      msg => msg.includes('ERR_HOST_VERSION_MISMATCH') && msg.includes('0.4.0'),
+      msg => msg.includes('ERR_HOST_VERSION_MISMATCH') && msg.includes('0.5.0'),
     ),
     JSON.stringify(warnings),
   )
@@ -574,7 +575,7 @@ function applyAtVersion(version: string): { warnings: string[]; infos: string[] 
 }
 
 test('row 51: the verified builds are inside engines.dsh — no mismatch warning', () => {
-  for (const version of ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1']) {
+  for (const version of ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1', '0.4.0-rc.1']) {
     const { warnings, infos } = applyAtVersion(version)
     assert.equal(
       warnings.some(message => message.includes('ERR_HOST_VERSION_MISMATCH')),
@@ -589,7 +590,7 @@ test('row 51: the verified builds are inside engines.dsh — no mismatch warning
 })
 
 test('row 51: a host inside the range but not verified is a note, not a warning', () => {
-  for (const version of ['0.2.2', '0.3.0', '0.3.0-rc.2']) {
+  for (const version of ['0.2.2', '0.3.0', '0.3.0-rc.2', '0.4.0']) {
     const { warnings, infos } = applyAtVersion(version)
     assert.equal(
       warnings.some(message => message.includes('ERR_HOST_VERSION_MISMATCH')),
@@ -608,9 +609,9 @@ test('row 51: a host inside the range but not verified is a note, not a warning'
 })
 
 test('row 51: a host outside engines.dsh still warns, including both bounds', () => {
-  // `0.2.2-rc.3` is below the lower bound; `0.4.0-0` is the exclusive upper
-  // bound itself, and `0.4.0` is above it.
-  for (const version of ['0.2.2-rc.3', '0.4.0-0', '0.4.0']) {
+  // `0.2.2-rc.3` is below the lower bound; `0.5.0-0` is the exclusive upper
+  // bound itself, and `0.5.0` is above it.
+  for (const version of ['0.2.2-rc.3', '0.5.0-0', '0.5.0']) {
     const { warnings } = applyAtVersion(version)
     assert.ok(
       warnings.some(

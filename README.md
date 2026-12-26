@@ -54,16 +54,16 @@ v1 的**事前估算**区间是 raw `totalTokens` 的 **3.5%（下界）– 10.0
 
 ## 安装
 
-Node.js `>=24.9.0`，DSH `>=0.2.2-rc.4 <0.4.0-0`（**区间**，不是精确钉法；覆盖 0.2.2 与 0.3.x 两条线）。替换只在 POSIX
+Node.js `>=24.9.0`，DSH `>=0.2.2-rc.4 <0.5.0-0`（**区间**，不是精确钉法；覆盖 0.2.2、0.3.x 与 0.4.x 三条线）。替换只在 POSIX
 上可用；v1 面向 web profile。
 
 ```bash
-dsh plugin --profile <name> add dsh-boost@^0.5.2 --registry=https://registry.npmjs.org/
+dsh plugin --profile <name> add dsh-boost@^0.6.0 --registry=https://registry.npmjs.org/
 ```
 
 `dsh plugin` 要求指定 profile，其余参数转发给该 profile 里的 pnpm（所以 pnpm 必须在 PATH
 上）；本地 checkout 安装先 `npm run build`，再把绝对路径传给 `add`。npmjs 上的 `latest` 是
-`0.5.2`；镜像可能滞后，在意 registry 时显式带上 `--registry`。版本历史、镜像与
+`0.6.0`；镜像可能滞后，在意 registry 时显式带上 `--registry`。版本历史、镜像与
 `0.0.0-stage` 的坑见[运维](docs/operating.md#安装与版本)。装完**必须重启 DSH**（插件在宿主
 启动时加载）；web profile 就是重启 `dsh web`。
 

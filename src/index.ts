@@ -88,12 +88,14 @@ function messageOf(error: unknown): string {
  * The dsh host builds this release was exercised against (`engines.dsh`).
  *
  * One entry per supported line: 0.2.2-rc.4 and rc.5 share every host API this
- * plugin reads, and 0.3.0-rc.1 is the generation that replaced `toolSet` with
+ * plugin reads, 0.3.0-rc.1 is the generation that replaced `toolSet` with
  * `toolStep`, `register(def, { when })` with `include(registry)`, and route
- * admission with a host-side gate. A version outside the declared range is a
- * warning; a version inside it but absent here is only a note.
+ * admission with a host-side gate, and 0.4.0-rc.1 is the generation whose
+ * cordis (4.3) spells the un-injected service error with a colon. A version
+ * outside the declared range is a warning; a version inside it but absent here
+ * is only a note.
  */
-const VERIFIED_HOST_VERSIONS = ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1'] as const
+const VERIFIED_HOST_VERSIONS = ['0.2.2-rc.4', '0.2.2-rc.5', '0.3.0-rc.1', '0.4.0-rc.1'] as const
 
 /** The verified builds as one phrase for log lines. */
 const VERIFIED_HOST_LIST = VERIFIED_HOST_VERSIONS.join(', ')
@@ -374,8 +376,8 @@ function hostVersionOf(ctx: PluginContext): string | undefined {
  * this build did not verify may still work.
  *
  * The check is against the **declared range**, not exact equality (review row
- * 51): `engines.dsh` is `>=0.2.2-rc.4 <0.4.0-0`, and the host's preflight
- * accepts every 0.2.2 and 0.3.x build. Warning on those told operators to
+ * 51): `engines.dsh` is `>=0.2.2-rc.4 <0.5.0-0`, and the host's preflight
+ * accepts every 0.2.2, 0.3.x and 0.4.x build. Warning on those told operators to
  * distrust a host the manifest itself accepts. Inside the range but not one of
  * the verified builds is an informational note; outside it is the warning.
  */
