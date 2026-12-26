@@ -90,7 +90,7 @@ workspace UUID，不是路径；找不到时单用户机器可以用 `"mode": "g
 装好并启用后，宿主设置面板里会多出一节「Token 效率」（英文界面 “Token efficiency”）。它做
 三件事：看状态、改作用域、提示两个危险开关。投影切到 `on` 时提示 spill 前置条件，关影子时
 提示盯一次 `content[].thinking` 的 400；两处都给回滚办法，都**只提示不做硬门**。读不到数据时
-显示稳定码而不是空白表格；带页面 cookie 的 `curl <host>/dsh-boost/api/state` 返回同一份 JSON；裸 `curl` 在 0.2.x 的鉴权宿主上得到 `ERR_HTTP_UNAUTHORIZED`，在 0.3.x 上得到宿主自己的 401（纯文本，先于路由），两者都是预期。
+显示稳定码而不是空白表格；带页面 cookie 的 `curl <host>/dsh-boost/api/state` 返回同一份 JSON；裸 `curl` 在 0.2.x 的鉴权宿主上得到 `ERR_HTTP_UNAUTHORIZED`，在 0.3.x/0.4.x 上得到宿主自己的 401（纯文本，先于路由），两者都是预期。
 
 | 它做什么 | 内容 |
 |---|---|

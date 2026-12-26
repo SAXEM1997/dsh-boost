@@ -108,7 +108,7 @@ section (「Token 效率」 in Chinese). It shows state, edits scope, and warns 
 switches: turning projection `on` shows the spill precondition, and turning shadow off shows the
 `content[].thinking` 400 to watch for. Both give a rollback and both are **advisory, never gates**.
 When the page cannot reach its data it shows a stable code instead of an empty table;
-`curl` with the page cookie returns the same JSON; a bare `curl` is refused, which is expected: on a 0.2.x host the route answers `ERR_HTTP_UNAUTHORIZED`, and on 0.3.x the host answers with its own plain-text 401 before the route runs.
+`curl` with the page cookie returns the same JSON; a bare `curl` is refused, which is expected: on a 0.2.x host the route answers `ERR_HTTP_UNAUTHORIZED`, and on 0.3.x/0.4.x the host answers with its own plain-text 401 before the route runs.
 
 | It does | Content |
 |---|---|

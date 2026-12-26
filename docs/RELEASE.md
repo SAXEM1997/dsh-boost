@@ -243,7 +243,7 @@ for (const [id, w] of Object.entries(s.tables.workspaces)) console.log(id, w.pat
    curl -s -b /tmp/dsh.cookies http://127.0.0.1:<port>/dsh-boost/api/state | head -c 200
    ```
 
-   应当返回 `{"status":…,"scope":…,"workspaces":…,"config":…}` 四块。**裸 curl（不带 cookie）在开启鉴权的宿主上会被拒，那是预期，不是故障**：0.2.x 返回 `{"error":"ERR_HTTP_UNAUTHORIZED"}`（路由自己问 `connection.admit`）；0.3.x 返回宿主自己的纯文本 401，先于路由（路由注册时声明了 `auth:'required'`，`admit` 读不到注入服务时按「宿主已鉴权」放行）。只有拿到 cookie 或 API token 才往下走。本机打了 `dsh-noauth` 补丁的构建例外——那里 `isAuthenticated()` 恒真，裸 curl 也能读到。返回 `{"error":"ERR_HTTP_FORBIDDEN"}` 说明 `Host` 不在受信名单里（反向代理没透传 `Host`，或用了非 loopback 的地址而宿主没 `--trusted-host`）。
+   应当返回 `{"status":…,"scope":…,"workspaces":…,"config":…}` 四块。**裸 curl（不带 cookie）在开启鉴权的宿主上会被拒，那是预期，不是故障**：0.2.x 返回 `{"error":"ERR_HTTP_UNAUTHORIZED"}`（路由自己问 `connection.admit`）；0.3.x/0.4.x 返回宿主自己的纯文本 401，先于路由（路由注册时声明了 `auth:'required'`，`admit` 读不到注入服务时按「宿主已鉴权」放行）。只有拿到 cookie 或 API token 才往下走。本机打了 `dsh-noauth` 补丁的构建例外——那里 `isAuthenticated()` 恒真，裸 curl 也能读到。返回 `{"error":"ERR_HTTP_FORBIDDEN"}` 说明 `Host` 不在受信名单里（反向代理没透传 `Host`，或用了非 loopback 的地址而宿主没 `--trusted-host`）。
 3. 在页面上把「作用范围」改成「所有工作区」并保存，然后 `boost status` 的 `scope.mode` 应当立刻是 `global`。
 4. 制造一次冲突：页面不重读，另外用工具跑一次 `scope-set`，再在页面上保存——应当拿到 `ERR_SCOPE_REVISION_CONFLICT` 与一个显式的「重新读取」按钮，**草稿不被覆盖**。
 
@@ -348,7 +348,7 @@ grep -c '"code":"ERR_HOST_NO_TOKENMETER"' "$DSH_HOME"/boost/receipts/*.jsonl
 
 `package.json` **不声明任何 `peerDependencies` / `peerDependenciesMeta`**。四个
 `@deepseek-ai/*`（`dsh-llm`、`dsh-tools`、`dsh-spill-policy`、`dsh-token-meter`）只以精确钉版
-出现在 `devDependencies`（`0.2.2-rc.4`，不跟随范围；0.3.x 只做运行时验证，四个包是 peer 互联的，
+出现在 `devDependencies`（`0.2.2-rc.4`，不跟随范围；0.3.x/0.4.x 只做运行时验证，四个包是 peer 互联的，
 单独升会 `ERESOLVE`，所以类型检查仍对着 0.2.2 这条线）。
 删除的原因：npm 11 会把声明的 peerOptional **直接装上**——在 rc.4 宿主树里装带 peer 的旧
 tarball 会拉进 `dsh-spill-policy@rc.5` 并 `ERESOLVE`（当时实测 exit 1），“optional 标记允许
@@ -519,7 +519,7 @@ JSON 体返回一个码，页面据码决定说什么。`ERR_CLIENT_*` 是页面
 | `ERR_HOST_NO_AGENT_REQUEST` | 加载日志警告（一次） | `llm/stream` 前没观察到 `agent/request`；selector 路由捕获不到，多候选替换会 fail-closed | 宿主事件已废弃/移除；升级宿主，或只用单候选替换 |
 | `ERR_HOST_NO_SYSTEM_PROMPT_ASSEMBLE` | 加载日志警告（一次） | 首个 `agent/pre-step` 到达前从未观察到 `system-prompt/assemble`：协议段无法预热/打补丁（事件可能被改名或移除）。事件名同时进 `missingMounts`，所以 `status.degraded` 里看到的是 `ERR_BOOST_PARTIAL_MOUNT` | 核对宿主提示装配事件；升级宿主，或接受协议段不可用 |
 | `ERR_HOST_NO_AGENT_PRE_STEP` | 加载日志警告（一次） | 首个**主** `llm/stream` 前没有该会话的 `agent/pre-step`：步进时钟无法推进，替换不可能（带 `purpose` 的辅助请求不触发）。同样进 `missingMounts` | 升级宿主；此宿主上替换不可用，投影仍可用 |
-| `ERR_HTTP_UNAUTHORIZED` | 设置页路由的响应体（401） | 宿主自己的准入检查拒绝了这次请求（`connection.admit` 返回 401），或那次检查抛错——抛错按拒绝处理，唯一例外是 0.3.x 的「没有注入 `connection.authentication`」：那里宿主已在 handler 之前鉴过权，按放行处理。宿主返回 403 时用 `ERR_HTTP_FORBIDDEN`；返回其它状态时用 `ERR_HTTP_INTERNAL`（500），不冒认证失败。响应体只有这个码，不含任何状态 | 页面的 cookie/API token 失效或被撤销；重新打开宿主给出的地址。宿主没有 `connection` 服务时不会出现这个码 |
+| `ERR_HTTP_UNAUTHORIZED` | 设置页路由的响应体（401） | 宿主自己的准入检查拒绝了这次请求（`connection.admit` 返回 401），或那次检查抛错——抛错按拒绝处理，唯一例外是 0.3.x 起未注入服务的读取（0.3.x 为 `connection.authentication`，0.4.x 为 `connection:authentication`）：那里宿主已在 handler 之前鉴过权，按放行处理。宿主返回 403 时用 `ERR_HTTP_FORBIDDEN`；返回其它状态时用 `ERR_HTTP_INTERNAL`（500），不冒认证失败。响应体只有这个码，不含任何状态 | 页面的 cookie/API token 失效或被撤销；重新打开宿主给出的地址。宿主没有 `connection` 服务时不会出现这个码 |
 | `ERR_HTTP_FORBIDDEN` | 设置页路由的响应体（403） | 请求被同源栅栏拒绝：`Host` 既不是 loopback 也不在宿主的 `trustedHosts` 里；或 `sec-fetch-site: cross-site`；或 `Origin` 与 `Host` 指向不同的 authority；或 `Origin` 在但解析不了 | 用受信的 Host 打开页面（宿主启动时的 `--trusted-host`）；反向代理没把 `Host` 透传过来时，页面与路由看到的是两个 authority |
 | `ERR_HTTP_METHOD` | 设置页路由的响应体（405） | 对 `/state` 发了写，或对 `/scope` 发了 `GET`/`HEAD`/`POST` 以外的方法 | 检查调用方；这不是权限问题，是路由不提供那种方法 |
 | `ERR_HTTP_BODY` | 设置页路由的响应体（400） | 写请求的体不是合法 JSON，或超过 64 KiB | 检查调用方；页面自己不会发出这种请求 |
