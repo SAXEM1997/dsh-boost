@@ -58,12 +58,13 @@ export interface HttpContextLike {
  * fence is the whole check); a lookup or a verdict that THROWS refuses, because
  * a check that cannot run must not read as permission.
  *
- * One throw is not a failure: 0.3.0 authenticates routes itself, and its
- * `connection.admit` reads a service this context does not inject, so the call
- * fails with `cannot get property "connection.authentication" without inject`
- * before it can answer. That error means the route was already authenticated
- * above us — it is registered with `auth: 'required'` — so the check that
- * cannot run here has already run. Every other throw still refuses.
+ * One throw is not a failure: 0.3.0 and later authenticate routes themselves,
+ * and their `connection.admit` reads a service this context does not inject, so
+ * the call fails with `cannot get property "connection.authentication" without
+ * inject` (cordis 4.3, DSH 0.4.x: `connection:authentication`) before it can
+ * answer. That error means the route was already authenticated above us — it is
+ * registered with `auth: 'required'` — so the check that cannot run here has
+ * already run. Every other throw still refuses.
  */
 function admissionOf(
   ctx: HttpContextLike,
@@ -92,15 +93,19 @@ function admissionOf(
 }
 
 /**
- * Whether a throw is cordis refusing the exact service read 0.3.0's `admit`
+ * Whether a throw is cordis refusing the exact service read the host's `admit`
  * makes. The property name is part of the match on purpose: cordis throws the
  * same sentence for every un-injected service, and only this one is known to
  * sit behind the host's route gate. A wider match would turn any such throw
  * into permission on a host that has no gate (0.2.x ignores `auth`).
+ *
+ * Cordis 4.2 spells the property path `connection.authentication`; 4.3
+ * (DSH 0.4.x) normalises it to the service name `connection:authentication`.
+ * Both are the same read, so both are recognised.
  */
 function missingInjectOf(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
-  return message.includes('"connection.authentication"') && message.includes('without inject')
+  return /"connection[.:]authentication"/.test(message) && message.includes('without inject')
 }
 
 /** Where the deployment declared its trusted hosts, across host generations. */

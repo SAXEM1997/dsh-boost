@@ -176,6 +176,22 @@ test('0.3.0 的 admit 读不到注入服务时放行：宿主已经在 handler �
   assert.equal(response.body?.status?.ok, true)
 })
 
+test('0.4.0 的 admit 读不到注入服务时同样放行：cordis 4.3 把属性路径拼成服务名', async () => {
+  // Cordis 4.3 (DSH 0.4.0-rc.1) normalises the property path to a service
+  // name: `connection:authentication` instead of `connection.authentication`.
+  // Same read, same meaning, so the route must still open.
+  const server = await createServer({
+    connection: {
+      admit: () => {
+        throw new Error('cannot get property "connection:authentication" without inject')
+      },
+    },
+  })
+  const response = await server.request('GET', `${HTTP_API_PREFIX}/state`, { host: LOOPBACK })
+  assert.equal(response.status, 200)
+  assert.equal(response.body?.status?.ok, true)
+})
+
 test('loopback 的 GET 拿到四块状态，工作区列表可用', async () => {
   const server = await createServer()
   const { status, body } = await server.request('GET', `${HTTP_API_PREFIX}/state`, { host: LOOPBACK })

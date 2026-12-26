@@ -8,6 +8,16 @@ This file records user-visible changes. Format follows Keep a Changelog; version
 Design rationale lives in `docs/superpowers/specs/`; the release-acceptance procedure is in
 `docs/RELEASE.md`.
 
+## [0.6.0] - 2026-12-27
+
+适配 DSH 0.4.0-rc.1；0.2.2 与 0.3.x 线的行为不变。
+
+- `engines.dsh` 放宽为 `>=0.2.2-rc.4 <0.5.0-0`，`VERIFIED_HOST_VERSIONS` 加入 `0.4.0-rc.1`（#28）。
+- 设置页路由的准入判断同时识别 cordis 4.3 的 `connection:authentication` 报错拼写；此前在
+  0.4.0-rc.1 上所有已认证请求都会得到 401（#28）。
+- 测试补验证清单、越界版本与两种报错拼写；`docs/RELEASE.md`、`README`×2、`docs/operating.md`
+  的兼容区间、验证构建与安装规格同步到 0.6.0（#28）。
+
 ## [0.5.2] - 2026-12-13
 
 发布流水线与测试基建；运行时行为不变。
